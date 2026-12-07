@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS planets (        -- NASA Exoplanet Archive pscomppars
     st_age REAL, sy_dist REAL,              -- Gyr, pc
     fetched_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS mass_estimates (  -- astroml.masses, for stars Gaia has no mass for
+    source_id INTEGER PRIMARY KEY,
+    mass REAL, mass_lo REAL, mass_hi REAL,  -- M_sun: median and 16th-84th percentile
+    method TEXT,
+    fetched_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS objects (        -- SIMBAD name resolution
     name        TEXT PRIMARY KEY,           -- what we asked for
     main_id     TEXT,

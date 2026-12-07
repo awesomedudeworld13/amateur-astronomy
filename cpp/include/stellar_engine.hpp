@@ -38,6 +38,16 @@ struct StarState {
     bool alive = true;            // false once age is past the end of the track
 };
 
+// Result of estimating a star's mass from its HR-diagram position.
+struct MassFit {
+    bool ok = false;         // false: no track comes near the point (white dwarf, bad data, binary...)
+    double mass = 0;         // median initial mass, M_sun
+    double mass_lo = 0;      // 16th percentile
+    double mass_hi = 0;      // 84th percentile
+    double age = 0;          // yr, most likely age at the median mass
+    int phase = 0;           // most likely phase
+};
+
 class Engine {
 public:
     // Loads every data/mist/feh_*.txt file in the directory (written by `python -m astroml.mist`).
@@ -61,6 +71,12 @@ public:
     // Age-dating: the point on the track closest to an observed (Teff, L) on the HR diagram.
     // Note: on the main sequence a star barely moves, so ages there are inherently uncertain.
     StarState locate(double mass, double feh, double logTeff, double logL) const;
+
+    // Mass from HR position alone (no mass given). Bayesian: each grid mass is weighted by how
+    // closely its track passes the point x how long a star spends there (only ages < 13.8 Gyr)
+    // x how common such stars are (Kroupa IMF). sigma is the observational scatter in the
+    // (10*logTeff, logL) space used throughout; 0.05 ~ 1% in Teff, 12% in L.
+    MassFit fit_mass(double feh, double logTeff, double logL, double sigma = 0.05) const;
 
 private:
     std::vector<std::vector<Track>> grids_;  // one vector of tracks (sorted by mass) per [Fe/H]

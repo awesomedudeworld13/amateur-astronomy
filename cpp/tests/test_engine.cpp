@@ -68,6 +68,25 @@ int main(int argc, char** argv) {
     std::printf("locate(T Tauri-like) -> phase %d, %.2f Myr\n", ttauri.phase, ttauri.age / 1e6);
     CHECK(ttauri.phase == -1);
 
+    // Mass from HR position alone.
+    auto fsun = eng.fit_mass(0.0, std::log10(5772.0), 0.0);
+    std::printf("fit_mass(Sun) -> %.3f (%.3f-%.3f)\n", fsun.mass, fsun.mass_lo, fsun.mass_hi);
+    CHECK(fsun.ok && fsun.mass > 0.9 && fsun.mass < 1.1 && fsun.mass_lo < 1.0 && fsun.mass_hi > 0.95);
+
+    auto dwarf = eng.state(0.5, 0.0, 5e9);  // a 0.5 M_sun star's own HR position
+    auto fdwarf = eng.fit_mass(0.0, dwarf.logTeff, dwarf.logL);
+    std::printf("fit_mass(0.5 Msun dwarf) -> %.3f\n", fdwarf.mass);
+    CHECK(fdwarf.ok && std::fabs(fdwarf.mass - 0.5) < 0.05);
+
+    auto rsg = eng.state(15.0, 0.0, 13.5e6);  // red supergiant
+    auto frsg = eng.fit_mass(0.0, rsg.logTeff, rsg.logL);
+    std::printf("fit_mass(15 Msun RSG) -> %.2f (%.2f-%.2f), phase %d\n", frsg.mass, frsg.mass_lo,
+                frsg.mass_hi, frsg.phase);
+    CHECK(frsg.ok && frsg.mass > 12 && frsg.mass < 18);
+
+    // A white dwarf (hot but very faint) is on no track: must say so, not invent a mass.
+    CHECK(!eng.fit_mass(0.0, 4.0, -3.0).ok);
+
     // Outside the mass grid must throw, not return garbage.
     bool threw = false;
     try { eng.state(1000.0, 0.0, 1e6); } catch (const std::out_of_range&) { threw = true; }

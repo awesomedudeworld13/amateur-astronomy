@@ -38,10 +38,17 @@ public final class Api {
     public record Star(String sourceId, double ra, double dec, Double distancePc,
                        Double photGMeanMag, Double bpRp, Double teff, Double lum, Double mass, Double radius,
                        Double mh, Double age, Double x, Double y, Double z,
+                       // ML mass estimate (python/astroml/masses.py), for stars Gaia has no mass for:
+                       Double massEst, Double massEstLo, Double massEstHi, String massMethod,
                        // only on /stars/{id}:
                        List<Planet> planets, Simbad simbad, State state, String stateNote) {
 
         public boolean onHrDiagram() { return teff != null && lum != null && teff > 0 && lum > 0; }
+
+        /** Gaia's own mass if it has one, otherwise the ML estimate (or null). */
+        public Double bestMass() { return mass != null ? mass : massEst; }
+
+        public boolean massIsEstimate() { return mass == null && massEst != null; }
 
         public String label() { return simbad != null ? simbad.mainId() : "Gaia DR3 " + sourceId; }
     }

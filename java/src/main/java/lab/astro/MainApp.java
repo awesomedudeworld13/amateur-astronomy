@@ -129,7 +129,15 @@ public final class MainApp extends Application {
         table.getColumns().add(id);
         table.getColumns().add(numberColumn("pc", Star::distancePc, "%.2f"));
         table.getColumns().add(numberColumn("Teff K", Star::teff, "%.0f"));
-        table.getColumns().add(numberColumn("Mass", Star::mass, "%.2f"));
+        TableColumn<Star, Double> mass = numberColumn("Mass", Star::bestMass, "%.2f");
+        mass.setCellFactory(c -> new TableCell<>() {  // "~" marks an ML estimate rather than a Gaia mass
+            @Override protected void updateItem(Double v, boolean empty) {
+                super.updateItem(v, empty);
+                Star s = empty ? null : getTableRow().getItem();
+                setText(v == null || s == null ? "" : (s.massIsEstimate() ? "~" : "") + String.format(Locale.US, "%.2f", v));
+            }
+        });
+        table.getColumns().add(mass);
         table.setPlaceholder(new Label("No stars loaded"));
         // Columns share whatever width the pane has, so none get cut off when the pane is narrow.
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
@@ -271,7 +279,9 @@ public final class MainApp extends Application {
         row(g, "Temperature", s.teff() == null ? "-" : fmt("%,.0f K", s.teff()));
         row(g, "Luminosity", s.lum() == null ? "-" : fmt("%.3g Suns", s.lum()));
         row(g, "Radius", s.radius() == null ? "-" : fmt("%.3g Suns", s.radius()));
-        row(g, "Mass", s.mass() == null ? "-" : fmt("%.3f Suns", s.mass()));
+        row(g, "Mass", s.mass() != null ? fmt("%.3f Suns", s.mass())
+                : s.massEst() != null ? fmt("~%.2f Suns (%.2f-%.2f, estimated from colours)", s.massEst(), s.massEstLo(), s.massEstHi())
+                : "-");
         row(g, "[Fe/H]", s.mh() == null ? "-" : fmt("%+.2f", s.mh()));
         details.getChildren().add(g);
 
@@ -283,6 +293,7 @@ public final class MainApp extends Application {
                             + "Next: %s in %s.%nModelled lifetime: %s.",
                     st.phaseName(), formatYears(st.ageYr()), st.nextPhaseName(),
                     formatYears(st.nextPhaseInYr()), formatYears(st.lifetimeYr()))));
+            if (s.stateNote() != null) details.getChildren().add(wrapped(s.stateNote()));  // e.g. assumed age
         } else {
             details.getChildren().add(wrapped(s.stateNote()));
         }

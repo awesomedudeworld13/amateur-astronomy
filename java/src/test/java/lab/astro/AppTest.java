@@ -13,7 +13,7 @@ class AppTest {
     void parsesStarJsonFromTheApi() {
         String json = """
             {"source_id": "5853498713190525696", "ra": 217.39, "dec": -62.68, "distance_pc": 1.30,
-             "teff": 2829.3, "lum": null, "mass": null, "x": -0.47, "y": -0.36, "z": -1.15,
+             "teff": 2829.3, "lum": null, "mass": null, "mass_est": 0.12, "mass_est_lo": 0.11, "mass_est_hi": 0.13, "x": -0.47, "y": -0.36, "z": -1.15,
              "planets": [{"pl_name": "Proxima Cen b", "pl_orbsmax": 0.0485, "pl_rade": null}],
              "simbad": {"main_id": "NAME Proxima Centauri", "otype": "PM*", "sp_type": "M5.5Ve"},
              "state": null, "state_note": "no mass for this star yet", "parallax": 768.07}
@@ -25,6 +25,8 @@ class AppTest {
         assertEquals("NAME Proxima Centauri", s.label());
         assertEquals("Proxima Cen b", s.planets().getFirst().plName());
         assertEquals("no mass for this star yet", s.stateNote());
+        assertEquals(0.12, s.bestMass());  // no Gaia mass -> the ML estimate
+        assertTrue(s.massIsEstimate());
     }
 
     @Test

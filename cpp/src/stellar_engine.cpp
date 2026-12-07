@@ -72,6 +72,36 @@ Track blend(const Track& a, const Track& b, double t) {
     return out;
 }
 
+// HR-diagram geometry shared by locate() and fit_mass(). Teff is weighted x10 because its
+// range is ~10x smaller than luminosity's.
+constexpr double kWT = 10.0;
+constexpr double kUniverseAge = 13.8e9;  // yr
+
+struct Projection {
+    double d2;  // squared weighted distance from the point to segment a->b
+    double f;   // where along the segment the closest point is (0..1)
+};
+
+Projection project(const Point& a, const Point& b, double logTeff, double logL) {
+    double dx = kWT * (b.logTeff - a.logTeff), dy = b.logL - a.logL;
+    double px = kWT * (logTeff - a.logTeff), py = logL - a.logL;
+    double len2 = dx * dx + dy * dy;
+    double f = len2 > 0 ? std::clamp((px * dx + py * dy) / len2, 0.0, 1.0) : 0.0;
+    double ex = px - f * dx, ey = py - f * dy;
+    return {ex * ex + ey * ey, f};
+}
+
+// log(exp(a) + exp(b)) without overflow
+double logaddexp(double a, double b) {
+    if (a == -INFINITY) return b;
+    if (b == -INFINITY) return a;
+    double m = std::max(a, b);
+    return m + std::log(std::exp(a - m) + std::exp(b - m));
+}
+
+// Kroupa initial mass function per unit log(mass): how many stars are born at each mass.
+double imf_per_logm(double m) { return m < 0.5 ? std::pow(m, -0.3) : 0.5 * std::pow(m, -1.3); }
+
 // Index i of the sorted values such that v[i] <= x <= v[i+1] (clamped to the ends).
 std::size_t bracket(const std::vector<double>& v, double x) {
     auto it = std::upper_bound(v.begin(), v.end(), x);
@@ -180,8 +210,6 @@ std::vector<StarState> Engine::evolve(double mass, double feh, double age_yr, do
 
 StarState Engine::locate(double mass, double feh, double logTeff, double logL) const {
     Track t = track(mass, feh);
-    // Distance on the HR diagram, with Teff weighted up (its range is ~10x smaller than L's).
-    const double wT = 10.0;
     // Tracks cross themselves: a young contracting 1 M_sun star passes right through the Sun's
     // HR position, but only for ~1 Myr vs ~5 Gyr on the main sequence. So score each segment by
     // fit AND by how long the star spends there:  d^2 / (2 sigma^2) - ln(duration).
@@ -191,20 +219,76 @@ StarState Engine::locate(double mass, double feh, double logTeff, double logL) c
     for (std::size_t i = 0; i + 1 < t.pts.size(); ++i) {
         const Point& a = t.pts[i];
         const Point& b = t.pts[i + 1];
-        // project the observed point onto segment a->b
-        double dx = wT * (b.logTeff - a.logTeff), dy = b.logL - a.logL;
-        double px = wT * (logTeff - a.logTeff), py = logL - a.logL;
-        double len2 = dx * dx + dy * dy;
-        double f = len2 > 0 ? std::clamp((px * dx + py * dy) / len2, 0.0, 1.0) : 0.0;
-        double ex = px - f * dx, ey = py - f * dy;
+        Projection p = project(a, b, logTeff, logL);
         double duration = std::max(b.age - a.age, 1.0);  // yr; floor avoids log(0)
-        double d = (ex * ex + ey * ey) / sigma2x2 - std::log(duration);
+        double d = p.d2 / sigma2x2 - std::log(duration);
         if (d < best_d) {
             best_d = d;
-            best_age = lerp(a.age, b.age, f);
+            best_age = lerp(a.age, b.age, p.f);
         }
     }
     return state_on_track(t, best_age);
+}
+
+MassFit Engine::fit_mass(double feh, double logTeff, double logL, double sigma) const {
+    // note: uses the nearest [Fe/H] grid instead of blending two (grid step is 0.25-0.5 dex,
+    // a small mass bias); blend the two posteriors if metal-poor stars need better masses.
+    std::size_t gi = 0;
+    for (std::size_t k = 1; k < fehs_.size(); ++k)
+        if (std::fabs(fehs_[k] - feh) < std::fabs(fehs_[gi] - feh)) gi = k;
+    const std::vector<Track>& g = grids_[gi];
+    const double two_s2 = 2 * sigma * sigma;
+
+    // log posterior weight of each grid mass
+    std::vector<double> logw(g.size(), -INFINITY);
+    double closest_d2 = INFINITY;
+    for (std::size_t k = 0; k < g.size(); ++k) {
+        const std::vector<Point>& p = g[k].pts;
+        double like = -INFINITY;  // log of sum over segments of exp(-d^2/2s^2) * duration
+        for (std::size_t i = 0; i + 1 < p.size() && p[i].age < kUniverseAge; ++i) {
+            double duration = std::min(p[i + 1].age, kUniverseAge) - p[i].age;
+            if (duration <= 0) continue;
+            Projection pr = project(p[i], p[i + 1], logTeff, logL);
+            closest_d2 = std::min(closest_d2, pr.d2);
+            like = logaddexp(like, -pr.d2 / two_s2 + std::log(duration));
+        }
+        // width of this grid point in log10(mass): half way to each neighbour
+        double m = g[k].init_mass;
+        double lo = k > 0 ? std::log10(g[k - 1].init_mass) : std::log10(m);
+        double hi = k + 1 < g.size() ? std::log10(g[k + 1].init_mass) : std::log10(m);
+        double width = std::max((hi - lo) / 2, 1e-6);
+        logw[k] = like + std::log(imf_per_logm(m)) + std::log(width);
+    }
+
+    MassFit out;
+    // Nothing within 6 sigma: the star isn't anywhere on a normal track (white dwarf, bad data...).
+    if (!(closest_d2 < 36 * sigma * sigma)) return out;
+
+    double maxw = *std::max_element(logw.begin(), logw.end());
+    std::vector<double> cdf(g.size());
+    double total = 0;
+    for (std::size_t k = 0; k < g.size(); ++k) {
+        total += std::exp(logw[k] - maxw);
+        cdf[k] = total;
+    }
+    auto percentile = [&](double q) {  // mass where the cumulative weight reaches q (interpolated)
+        double target = q * total;
+        std::size_t k = static_cast<std::size_t>(std::lower_bound(cdf.begin(), cdf.end(), target) - cdf.begin());
+        if (k == 0) return g[0].init_mass;
+        if (k >= g.size()) return g.back().init_mass;
+        double step = cdf[k] - cdf[k - 1];
+        if (step <= 0) return g[k].init_mass;
+        double f = (target - cdf[k - 1]) / step;
+        return std::pow(10.0, lerp(std::log10(g[k - 1].init_mass), std::log10(g[k].init_mass), f));
+    };
+    out.ok = true;
+    out.mass = percentile(0.5);
+    out.mass_lo = percentile(0.16);
+    out.mass_hi = percentile(0.84);
+    StarState s = locate(out.mass, fehs_[gi], logTeff, logL);
+    out.age = s.age;
+    out.phase = s.phase;
+    return out;
 }
 
 }  // namespace stellar

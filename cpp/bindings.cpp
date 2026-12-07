@@ -29,6 +29,19 @@ PYBIND11_MODULE(stellar_engine, m) {
                    " logL=" + std::to_string(s.logL) + " logTeff=" + std::to_string(s.logTeff) + ">";
         });
 
+    py::class_<MassFit>(m, "MassFit")
+        .def_readonly("ok", &MassFit::ok)
+        .def_readonly("mass", &MassFit::mass)
+        .def_readonly("mass_lo", &MassFit::mass_lo)
+        .def_readonly("mass_hi", &MassFit::mass_hi)
+        .def_readonly("age", &MassFit::age)
+        .def_readonly("phase", &MassFit::phase)
+        .def("__repr__", [](const MassFit& f) {
+            return f.ok ? "<MassFit " + std::to_string(f.mass) + " (" + std::to_string(f.mass_lo) + "-" +
+                              std::to_string(f.mass_hi) + ") M_sun>"
+                        : std::string("<MassFit no fit>");
+        });
+
     py::class_<Engine>(m, "Engine")
         .def(py::init<const std::string&>(), py::arg("mist_dir"))
         .def("metallicities", &Engine::metallicities)
@@ -38,5 +51,7 @@ PYBIND11_MODULE(stellar_engine, m) {
         .def("evolve", &Engine::evolve, py::arg("mass"), py::arg("feh"), py::arg("age_yr"),
              py::arg("span_yr") = 1e6, py::arg("steps") = 100)
         .def("locate", &Engine::locate, py::arg("mass"), py::arg("feh"), py::arg("logTeff"),
-             py::arg("logL"));
+             py::arg("logL"))
+        .def("fit_mass", &Engine::fit_mass, py::arg("feh"), py::arg("logTeff"), py::arg("logL"),
+             py::arg("sigma") = 0.05);
 }
