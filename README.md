@@ -33,5 +33,20 @@ Tests: `cd python; ..\.venv\Scripts\python -m pytest`
 .\.venv\Scripts\python -m astroml.ingest simbad "Proxima Cen" "Vega"
 ```
 
+## Local API (for the JavaFX app)
+In VS Code: Terminal → Run Task → **run API**. Or run `.\.venv\Scripts\python -m astroml.api`.
+It listens on http://127.0.0.1:8000 (this PC only); the interactive docs are at http://127.0.0.1:8000/docs.
+
+| Endpoint | What |
+|---|---|
+| `GET /health` | row counts |
+| `GET /stars?max_pc&limit&with_params` | cached stars, nearest first, with x/y/z in pc for the 3D map |
+| `GET /stars/{id}` | one star + planets + SIMBAD name + current evolutionary state |
+| `GET /stars/{id}/simulate?span_yr&steps` | +1 Myr (default) evolution of that star |
+| `GET /simulate?mass&feh&age_yr&span_yr&steps` | evolution of any hypothetical star |
+| `POST /fetch/nearby?max_pc` · `/fetch/cone?ra&dec&radius_deg` · `/fetch/name?name` | pull new data from Gaia/SIMBAD into the cache |
+
+Gaia ids are sent as **strings**: they're 19 digits, which doesn't fit exactly in a JSON number.
+
 ## Secrets
 Copy `.env.example` to `.env` and fill in your keys. `.env` is gitignored.

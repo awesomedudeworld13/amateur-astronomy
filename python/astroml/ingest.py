@@ -57,8 +57,7 @@ def gaia_by_id(source_ids) -> pd.DataFrame:
 def exoplanets() -> pd.DataFrame:
     from astroquery.ipac.nexsci.nasa_exoplanet_archive import NasaExoplanetArchive
     t = NasaExoplanetArchive.query_criteria(table="pscomppars", select=PLANET_COLS)
-    df = pd.DataFrame({c: list(t[c].value) if hasattr(t[c], "unit") and t[c].unit else list(t[c])
-                       for c in PLANET_COLS.split(",")})
+    df = t.to_pandas()[PLANET_COLS.split(",")]  # plain floats, NaN where the archive has no value
     # "Gaia DR3 123..." -> 123...  (straight to Int64: a float64 detour corrupts 19-digit ids)
     ids = df["gaia_dr3_id"].astype(str).str.extract(r"(\d{6,})$")[0]
     df["gaia_dr3_id"] = pd.array([int(i) if isinstance(i, str) else None for i in ids], dtype="Int64")

@@ -182,6 +182,11 @@ StarState Engine::locate(double mass, double feh, double logTeff, double logL) c
     Track t = track(mass, feh);
     // Distance on the HR diagram, with Teff weighted up (its range is ~10x smaller than L's).
     const double wT = 10.0;
+    // Tracks cross themselves: a young contracting 1 M_sun star passes right through the Sun's
+    // HR position, but only for ~1 Myr vs ~5 Gyr on the main sequence. So score each segment by
+    // fit AND by how long the star spends there:  d^2 / (2 sigma^2) - ln(duration).
+    // sigma ~ typical observational error in the weighted (10*logTeff, logL) space.
+    const double sigma2x2 = 2 * 0.05 * 0.05;
     double best_d = 1e300, best_age = t.pts.front().age;
     for (std::size_t i = 0; i + 1 < t.pts.size(); ++i) {
         const Point& a = t.pts[i];
@@ -192,7 +197,8 @@ StarState Engine::locate(double mass, double feh, double logTeff, double logL) c
         double len2 = dx * dx + dy * dy;
         double f = len2 > 0 ? std::clamp((px * dx + py * dy) / len2, 0.0, 1.0) : 0.0;
         double ex = px - f * dx, ey = py - f * dy;
-        double d = ex * ex + ey * ey;
+        double duration = std::max(b.age - a.age, 1.0);  // yr; floor avoids log(0)
+        double d = (ex * ex + ey * ey) / sigma2x2 - std::log(duration);
         if (d < best_d) {
             best_d = d;
             best_age = lerp(a.age, b.age, f);

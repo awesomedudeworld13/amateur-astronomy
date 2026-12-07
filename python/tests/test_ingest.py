@@ -17,6 +17,15 @@ def test_upsert_roundtrip(tmp_path):
     rows = con.execute("SELECT source_id, teff, evolstage FROM stars ORDER BY source_id").fetchall()
     assert rows == [(1, 5772.0, 360), (2, None, None)]
 
+    # numpy scalars hidden in object columns must become numbers, not BLOBs
+    odd = pd.DataFrame({"source_id": [3], "teff": pd.Series([np.float32(4000.0)], dtype=object),
+                        "evolstage": pd.Series([np.int16(200)], dtype=object)})
+    db.upsert(con, "stars", odd)
+    assert con.execute("SELECT typeof(teff), typeof(evolstage) FROM stars WHERE source_id=3").fetchone() \
+        == ("real", "integer")
+    with pytest.raises(TypeError):
+        db.upsert(con, "stars", pd.DataFrame({"source_id": [4], "teff": [object()]}))
+
 
 @pytest.mark.live
 def test_simbad_then_gaia(tmp_path):
@@ -41,4 +50,6 @@ def test_exoplanets(tmp_path):
     assert len(df) > 5000
     assert df["gaia_dr3_id"].notna().sum() > 3000
     assert df.set_index("pl_name").loc["Proxima Cen b", "gaia_dr3_id"] == PROXIMA
-    assert db.upsert(db.connect(tmp_path / "t.db"), "planets", df) == len(df)
+    con = db.connect(tmp_path / "t.db")
+    assert db.upsert(con, "planets", df) == len(df)
+    assert con.execute("SELECT COUNT(*) FROM planets WHERE typeof(pl_rade) = 'blob'").fetchone()[0] == 0

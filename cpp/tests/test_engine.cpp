@@ -57,6 +57,17 @@ int main(int argc, char** argv) {
     std::printf("locate(Sun) -> %.2f Gyr\n", found.age / 1e9);
     CHECK(found.phase == 0 && std::fabs(found.age - 4.57e9) < 1.0e9);
 
+    // The real Sun (5772 K, 1 L_sun) sits where the young pre-main-sequence track also crosses;
+    // the time-weighting must still pick the main sequence.
+    auto real_sun = eng.locate(1.0, 0.0, std::log10(5772.0), 0.0);
+    std::printf("locate(real Sun) -> phase %d, %.2f Gyr\n", real_sun.phase, real_sun.age / 1e9);
+    CHECK(real_sun.phase == 0 && real_sun.age > 1e9);
+
+    // A bright, cool 1 M_sun star far above the main sequence is a young T Tauri star: pre-MS.
+    auto ttauri = eng.locate(1.0, 0.0, std::log10(4300.0), std::log10(2.0));
+    std::printf("locate(T Tauri-like) -> phase %d, %.2f Myr\n", ttauri.phase, ttauri.age / 1e6);
+    CHECK(ttauri.phase == -1);
+
     // Outside the mass grid must throw, not return garbage.
     bool threw = false;
     try { eng.state(1000.0, 0.0, 1e6); } catch (const std::out_of_range&) { threw = true; }

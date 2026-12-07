@@ -9,10 +9,6 @@
   "cmake.buildDirectory": "${workspaceFolder}/cpp/build",
   "cmake.generator": "Visual Studio 18 2026",
   "cmake.configureOnOpen": true,
-  "cmake.configureSettings": {
-    "pybind11_DIR": "${workspaceFolder}/.venv/Lib/site-packages/pybind11/share/cmake/pybind11",
-    "Python_EXECUTABLE": "${workspaceFolder}/.venv/Scripts/python.exe"
-  },
   // Run/Debug from the CMake status bar: test_engine needs to know where the MIST tracks are.
   "cmake.debugConfig": {
     "args": ["${workspaceFolder}/data/mist"],

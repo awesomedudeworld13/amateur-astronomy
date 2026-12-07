@@ -2,6 +2,7 @@
 import sqlite3
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 DB_PATH = Path(__file__).resolve().parents[2] / "data" / "astro.db"
@@ -51,15 +52,23 @@ def connect(path=DB_PATH) -> sqlite3.Connection:
     return con
 
 
+def _plain(v):
+    """sqlite3 silently stores numpy/astropy scalars as BLOBs (raw bytes); convert or refuse."""
+    if isinstance(v, np.generic):
+        return v.item()
+    if v is None or isinstance(v, (int, float, str)):
+        return v
+    raise TypeError(f"refusing to store {type(v).__name__} in SQLite: {v!r}")
+
+
 def upsert(con: sqlite3.Connection, table: str, df: pd.DataFrame) -> int:
     """Insert or replace rows. `table` comes from our own code, never user input."""
     if df.empty:
         return 0
-    # NaN/<NA> -> None so SQLite stores NULL; object dtype turns numpy scalars into Python ones.
-    clean = df.astype(object).where(df.notna(), None)
+    clean = df.astype(object).where(df.notna(), None)  # NaN/<NA> -> None, stored as NULL
+    rows = [tuple(_plain(v) for v in row) for row in clean.itertuples(index=False, name=None)]
     cols = ",".join(df.columns)
     marks = ",".join("?" * len(df.columns))
     with con:
-        con.executemany(f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({marks})",
-                        clean.itertuples(index=False, name=None))
+        con.executemany(f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({marks})", rows)
     return len(df)

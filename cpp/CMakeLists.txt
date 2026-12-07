@@ -16,15 +16,22 @@ add_executable(test_engine tests/test_engine.cpp)
 target_link_libraries(test_engine PRIVATE engine)
 add_test(NAME engine COMMAND test_engine ${CMAKE_CURRENT_SOURCE_DIR}/../data/mist)
 
-# Python module. pybind11 comes from pip; configure with
-#   -Dpybind11_DIR=<python -m pybind11 --cmakedir> -DPython_EXECUTABLE=<venv python>
-set(PYBIND11_FINDPYTHON ON)
-find_package(pybind11 CONFIG)
-if(pybind11_FOUND)
-  pybind11_add_module(stellar_engine bindings.cpp)
-  target_link_libraries(stellar_engine PRIVATE engine)
-  # Only the optimized Release .pyd goes next to astroml/*.py (a Debug one loads tracks ~10x slower);
-  # Debug builds of the module stay in cpp/build/Debug.
-  set_target_properties(stellar_engine PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../python/astroml")
+# Python module. Uses the repo's .venv Python, and asks it where pip installed pybind11,
+# so no paths need passing in from VS Code or the command line.
+set(VENV_PY "${CMAKE_CURRENT_SOURCE_DIR}/../.venv/Scripts/python.exe")
+if(NOT Python_EXECUTABLE AND EXISTS "${VENV_PY}")
+  set(Python_EXECUTABLE "${VENV_PY}")
 endif()
+if(NOT pybind11_DIR AND Python_EXECUTABLE)
+  execute_process(COMMAND "${Python_EXECUTABLE}" -m pybind11 --cmakedir
+                  OUTPUT_VARIABLE pybind11_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+set(PYBIND11_FINDPYTHON ON)
+# REQUIRED: if pybind11 is missing, fail loudly instead of silently building without the module.
+find_package(pybind11 CONFIG REQUIRED)
+pybind11_add_module(stellar_engine bindings.cpp)
+target_link_libraries(stellar_engine PRIVATE engine)
+# Only the optimized Release .pyd goes next to astroml/*.py (a Debug one loads tracks ~10x slower);
+# Debug builds of the module stay in cpp/build/Debug.
+set_target_properties(stellar_engine PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../python/astroml")
