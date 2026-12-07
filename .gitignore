@@ -22,3 +22,4 @@ java/**/build/
 # editors / os
 .idea/
 Thumbs.db
+*.egg-info/
