@@ -6,6 +6,7 @@
     python -m astroml.ingest simbad "Proxima Cen" "Vega"
 """
 import argparse
+import time
 
 import pandas as pd
 
@@ -29,7 +30,13 @@ def _gaia(where: str, limit: int) -> pd.DataFrame:
     q = (f"SELECT TOP {int(limit)} {GAIA_COLS} FROM gaiadr3.gaia_source AS g "
          f"LEFT JOIN gaiadr3.astrophysical_parameters AS a ON a.source_id = g.source_id "
          f"WHERE {where}")
-    return Gaia.launch_job_async(q).get_results().to_pandas()
+    for attempt in range(3):  # the Gaia archive occasionally returns a garbled/aborted reply
+        try:
+            return Gaia.launch_job_async(q).get_results().to_pandas()
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(5 * (attempt + 1))
 
 
 def gaia_nearby(max_pc: float, limit: int = 50_000) -> pd.DataFrame:
@@ -52,9 +59,9 @@ def exoplanets() -> pd.DataFrame:
     t = NasaExoplanetArchive.query_criteria(table="pscomppars", select=PLANET_COLS)
     df = pd.DataFrame({c: list(t[c].value) if hasattr(t[c], "unit") and t[c].unit else list(t[c])
                        for c in PLANET_COLS.split(",")})
-    # "Gaia DR3 123..." -> 123...
-    df["gaia_dr3_id"] = pd.to_numeric(df["gaia_dr3_id"].astype(str).str.extract(r"(\d+)$")[0],
-                                      errors="coerce").astype("Int64")
+    # "Gaia DR3 123..." -> 123...  (straight to Int64: a float64 detour corrupts 19-digit ids)
+    ids = df["gaia_dr3_id"].astype(str).str.extract(r"(\d{6,})$")[0]
+    df["gaia_dr3_id"] = pd.array([int(i) if isinstance(i, str) else None for i in ids], dtype="Int64")
     return df
 
 
@@ -77,7 +84,9 @@ def simbad_lookup(names) -> pd.DataFrame:
                 rows.append({"name": name, "main_id": str(r["main_id"][0]),
                              "otype": str(r["otype"][0]), "sp_type": str(r["sp_type"][0]),
                              "gaia_dr3_id": int(gaia[0].split()[-1]) if gaia else None})
-            return pd.DataFrame(rows, columns=["name", "main_id", "otype", "sp_type", "gaia_dr3_id"])
+            # dtype=object first: a None among the ids would otherwise make them float64 and corrupt them
+            return pd.DataFrame(rows, columns=["name", "main_id", "otype", "sp_type", "gaia_dr3_id"],
+                                dtype=object).astype({"gaia_dr3_id": "Int64"})
         except Exception as e:  # server down -> try the next mirror
             last_err = e
     raise RuntimeError(f"all SIMBAD servers failed: {last_err}")

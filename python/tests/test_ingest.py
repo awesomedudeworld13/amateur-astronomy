@@ -20,9 +20,11 @@ def test_upsert_roundtrip(tmp_path):
 
 @pytest.mark.live
 def test_simbad_then_gaia(tmp_path):
-    objs = ingest.simbad_lookup(["Proxima Cen"])
-    assert objs.loc[0, "gaia_dr3_id"] == PROXIMA
-    stars = ingest.gaia_by_id([PROXIMA])
+    # Betelgeuse has no Gaia DR3 id (too bright): that None must not turn the ids into floats
+    objs = ingest.simbad_lookup(["Betelgeuse", "Proxima Cen"]).set_index("name")
+    assert pd.isna(objs.loc["Betelgeuse", "gaia_dr3_id"])
+    assert objs.loc["Proxima Cen", "gaia_dr3_id"] == PROXIMA
+    stars = ingest.gaia_by_id(objs["gaia_dr3_id"].dropna().tolist())
     assert stars.loc[0, "distance_pc"] == pytest.approx(1.30, abs=0.01)
     assert db.upsert(db.connect(tmp_path / "t.db"), "stars", stars) == 1
 
@@ -38,4 +40,5 @@ def test_exoplanets(tmp_path):
     df = ingest.exoplanets()
     assert len(df) > 5000
     assert df["gaia_dr3_id"].notna().sum() > 3000
+    assert df.set_index("pl_name").loc["Proxima Cen b", "gaia_dr3_id"] == PROXIMA
     assert db.upsert(db.connect(tmp_path / "t.db"), "planets", df) == len(df)
