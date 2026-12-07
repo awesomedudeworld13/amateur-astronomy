@@ -1,0 +1,24 @@
+# secrets
+.env
+
+# large data / trained models
+data/
+models/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# c++
+cpp/build/
+*.pyd
+
+# java
+java/**/build/
+.gradle/
+
+# editors / os
+.idea/
+Thumbs.db
