@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build engine (C++)",
+      "type": "shell",
+      "command": "$pb = .venv/Scripts/python -m pybind11 --cmakedir; cmake -S cpp -B cpp/build \"-Dpybind11_DIR=$pb\" \"-DPython_EXECUTABLE=${workspaceFolder}/.venv/Scripts/python.exe\"; cmake --build cpp/build --config Release; ctest --test-dir cpp/build -C Release --output-on-failure",
+      "options": { "shell": { "executable": "powershell.exe" } },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$msCompile"
+    }
+  ]
+}

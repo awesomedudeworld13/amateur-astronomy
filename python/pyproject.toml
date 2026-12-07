@@ -5,7 +5,7 @@ requires-python = ">=3.11"
 dependencies = ["astroquery>=0.4.12", "pandas>=2.2"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "pybind11"]
 
 [build-system]
 requires = ["setuptools>=68"]
