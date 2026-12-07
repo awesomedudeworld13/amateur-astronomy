@@ -1,16 +1,24 @@
 {
-    // Use IntelliSense to learn about possible attributes.
-    // Hover to view descriptions of existing attributes.
-    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Launch",
-            "type": "lldb",
+            // F5 on the C++ side: builds (via CMake Tools) and debugs the engine test program.
+            // cppvsdbg = Microsoft's debugger, which matches the MSVC compiler (lldb doesn't).
+            "name": "C++: engine tests",
+            "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceRoot}/<your program>",
-            "args": [],
-            "cwd": "${workspaceRoot}"
+            "program": "${command:cmake.launchTargetPath}",
+            "args": ["${workspaceFolder}/data/mist"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "Python: current file",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}/python",
+            "console": "integratedTerminal"
         }
     ]
 }

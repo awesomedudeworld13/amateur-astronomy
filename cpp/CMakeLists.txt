@@ -23,7 +23,8 @@ find_package(pybind11 CONFIG)
 if(pybind11_FOUND)
   pybind11_add_module(stellar_engine bindings.cpp)
   target_link_libraries(stellar_engine PRIVATE engine)
-  # $<1:...> stops Visual Studio adding a Release/ subfolder: the .pyd lands next to astroml/*.py
+  # Only the optimized Release .pyd goes next to astroml/*.py (a Debug one loads tracks ~10x slower);
+  # Debug builds of the module stay in cpp/build/Debug.
   set_target_properties(stellar_engine PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_SOURCE_DIR}/../python/astroml>")
+    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../python/astroml")
 endif()
