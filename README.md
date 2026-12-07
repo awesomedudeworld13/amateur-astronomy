@@ -33,6 +33,18 @@ Tests: `cd python; ..\.venv\Scripts\python -m pytest`
 .\.venv\Scripts\python -m astroml.ingest simbad "Proxima Cen" "Vega"
 ```
 
+## Desktop app (JavaFX)
+1. Start the API: Terminal → Run Task → **run API**.
+2. Start the app: Terminal → Run Task → **run app (JavaFX)**, or run `cd java; .\gradlew run`.
+
+- **Left:** cached stars, nearest first. **Within (pc)** + **Show** filters the list; **Download from Gaia** fetches more stars.
+- **Find:** looks up any star name with SIMBAD (for example Vega, Barnard's star, Wolf 1061) and opens it.
+- **HR diagram:** temperature vs luminosity, colored by temperature. Click a dot to select that star.
+- **3D map:** drag to rotate, scroll to zoom, click a star to select it. The Sun is gold at the center.
+- **Right:** star details, life stage, planets, and the evolution simulation (+1 Myr up to end of life) with play/pause and a time slider. The path is drawn on the HR diagram.
+
+Java tests: `cd java; .\gradlew test`
+
 ## Local API (for the JavaFX app)
 In VS Code: Terminal → Run Task → **run API**. Or run `.\.venv\Scripts\python -m astroml.api`.
 It listens on http://127.0.0.1:8000 (this PC only); the interactive docs are at http://127.0.0.1:8000/docs.

@@ -16,6 +16,14 @@
       "args": ["-m", "astroml.api"],
       "isBackground": true,
       "problemMatcher": []
+    },
+    {
+      "label": "run app (JavaFX)",
+      "type": "process",
+      "command": "${workspaceFolder}/java/gradlew.bat",
+      "args": ["run", "--console=plain"],
+      "options": { "cwd": "${workspaceFolder}/java" },
+      "problemMatcher": []
     }
   ]
 }

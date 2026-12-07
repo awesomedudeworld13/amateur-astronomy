@@ -34,9 +34,13 @@ def get_con():
 def _star_json(row) -> dict:
     s = dict(row)
     # Cartesian position in pc (equatorial frame, Sun at origin) for the 3D map.
+    # Faint Gaia stars can have no or a negative parallax: then there's no usable distance.
     d, ra, dec = s["distance_pc"], math.radians(s["ra"]), math.radians(s["dec"])
-    s["x"], s["y"], s["z"] = (d * math.cos(dec) * math.cos(ra), d * math.cos(dec) * math.sin(ra),
-                              d * math.sin(dec))
+    if d is None or d <= 0:
+        s["distance_pc"] = s["x"] = s["y"] = s["z"] = None
+    else:
+        s["x"], s["y"], s["z"] = (d * math.cos(dec) * math.cos(ra), d * math.cos(dec) * math.sin(ra),
+                                  d * math.sin(dec))
     s["source_id"] = str(s["source_id"])  # 19 digits: JSON numbers lose precision in JS/Java doubles
     return s
 
@@ -89,7 +93,7 @@ def health(con=Depends(get_con)):
 def stars(max_pc: float = Query(100, gt=0), limit: int = Query(5000, gt=0, le=100_000),
           with_params: bool = Query(False, description="only stars with Teff and luminosity (HR diagram)"),
           con=Depends(get_con)):
-    where = "distance_pc <= ?" + (" AND teff IS NOT NULL AND lum IS NOT NULL" if with_params else "")
+    where = "distance_pc > 0 AND distance_pc <= ?" +(" AND teff IS NOT NULL AND lum IS NOT NULL" if with_params else "")
     rows = con.execute(f"SELECT {STAR_COLS} FROM stars WHERE {where} ORDER BY distance_pc LIMIT ?",
                        (max_pc, limit)).fetchall()
     return [_star_json(r) for r in rows]

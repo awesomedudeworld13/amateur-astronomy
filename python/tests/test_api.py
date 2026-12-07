@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 pytest.importorskip("astroml.stellar_engine", reason="build cpp/ first")
 from astroml import api, db  # noqa: E402
 
-SUNLIKE, NOMASS = 4000000000000000001, 4000000000000000002  # 19-digit ids like Gaia's
+SUNLIKE, NOMASS, BADPLX = 4000000000000000001, 4000000000000000002, 4000000000000000003  # Gaia-like ids
 
 
 @pytest.fixture
@@ -17,6 +17,7 @@ def client(tmp_path):
     db.upsert(con, "stars", pd.DataFrame([
         dict(source_id=SUNLIKE, ra=10.0, dec=20.0, distance_pc=10.0, teff=5772.0, lum=1.0, mass=1.0, mh=0.0),
         dict(source_id=NOMASS, ra=200.0, dec=-30.0, distance_pc=50.0, teff=3200.0, lum=0.01, mass=None, mh=None),
+        dict(source_id=BADPLX, ra=1.0, dec=1.0, distance_pc=-80.0),  # negative parallax
     ]))
     db.upsert(con, "planets", pd.DataFrame([dict(pl_name="Test b", hostname="T", gaia_dr3_id=SUNLIKE, pl_orbsmax=1.0)]))
     con.close()
@@ -37,6 +38,8 @@ def test_stars_list(client):
     assert [s["source_id"] for s in stars] == [str(SUNLIKE), str(NOMASS)]  # string ids, nearest first
     assert stars[0]["x"] ** 2 + stars[0]["y"] ** 2 + stars[0]["z"] ** 2 == pytest.approx(100.0)
     assert len(client.get("/stars", params={"max_pc": 20}).json()) == 1
+    bad = client.get(f"/stars/{BADPLX}").json()  # not in the list, but its page still works
+    assert bad["distance_pc"] is None and bad["x"] is None
 
 
 def test_star_detail_has_state_and_planets(client):
@@ -63,7 +66,7 @@ def test_errors(client):
     assert client.get("/stars/123").status_code == 404
     assert client.get("/simulate", params={"mass": 1000, "age_yr": 1e6}).status_code == 422
     assert client.get("/stars", params={"limit": 0}).status_code == 422
-    assert client.get("/health").json() == {"ok": True, "stars": 2, "planets": 1, "objects": 0}
+    assert client.get("/health").json() == {"ok": True, "stars": 3, "planets": 1, "objects": 0}
 
 
 @pytest.mark.live
