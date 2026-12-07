@@ -1,0 +1,112 @@
+"""Pull star data from ESA Gaia, NASA Exoplanet Archive and SIMBAD into the local cache.
+
+    python -m astroml.ingest nearby 20             # Gaia stars within 20 pc
+    python -m astroml.ingest cone 83.82 -5.39 0.5  # Gaia stars in a 0.5 deg circle (Orion Nebula)
+    python -m astroml.ingest exoplanets            # every confirmed planet
+    python -m astroml.ingest simbad "Proxima Cen" "Vega"
+"""
+import argparse
+
+import pandas as pd
+
+from astroml import db
+
+GAIA_COLS = """g.source_id, g.ra, g.dec, g.parallax, 1000.0 / g.parallax AS distance_pc,
+    g.pmra, g.pmdec, g.radial_velocity, g.phot_g_mean_mag, g.bp_rp,
+    a.teff_gspphot AS teff, a.logg_gspphot AS logg, a.mh_gspphot AS mh,
+    COALESCE(a.radius_flame, a.radius_gspphot) AS radius,
+    a.lum_flame AS lum, a.mass_flame AS mass, a.age_flame AS age, a.evolstage_flame AS evolstage"""
+
+PLANET_COLS = ("pl_name,hostname,gaia_dr3_id,pl_orbsmax,pl_rade,pl_bmasse,pl_orbper,pl_eqt,"
+               "st_teff,st_rad,st_mass,st_lum,st_age,sy_dist")
+
+# note: CDS main site was 404ing on 2026-12-07; try it first, fall back to the Harvard mirror.
+SIMBAD_SERVERS = ["simbad.cds.unistra.fr", "simbad.harvard.edu"]
+
+
+def _gaia(where: str, limit: int) -> pd.DataFrame:
+    from astroquery.gaia import Gaia
+    q = (f"SELECT TOP {int(limit)} {GAIA_COLS} FROM gaiadr3.gaia_source AS g "
+         f"LEFT JOIN gaiadr3.astrophysical_parameters AS a ON a.source_id = g.source_id "
+         f"WHERE {where}")
+    return Gaia.launch_job_async(q).get_results().to_pandas()
+
+
+def gaia_nearby(max_pc: float, limit: int = 50_000) -> pd.DataFrame:
+    """Stars closer than max_pc with a reliable parallax (>10 sigma)."""
+    return _gaia(f"g.parallax > {1000.0 / float(max_pc)} AND g.parallax_over_error > 10", limit)
+
+
+def gaia_cone(ra: float, dec: float, radius_deg: float, limit: int = 50_000) -> pd.DataFrame:
+    return _gaia(f"CONTAINS(POINT('ICRS', g.ra, g.dec), "
+                 f"CIRCLE('ICRS', {float(ra)}, {float(dec)}, {float(radius_deg)})) = 1", limit)
+
+
+def gaia_by_id(source_ids) -> pd.DataFrame:
+    ids = ",".join(str(int(i)) for i in source_ids)
+    return _gaia(f"g.source_id IN ({ids})", len(source_ids)) if ids else pd.DataFrame()
+
+
+def exoplanets() -> pd.DataFrame:
+    from astroquery.ipac.nexsci.nasa_exoplanet_archive import NasaExoplanetArchive
+    t = NasaExoplanetArchive.query_criteria(table="pscomppars", select=PLANET_COLS)
+    df = pd.DataFrame({c: list(t[c].value) if hasattr(t[c], "unit") and t[c].unit else list(t[c])
+                       for c in PLANET_COLS.split(",")})
+    # "Gaia DR3 123..." -> 123...
+    df["gaia_dr3_id"] = pd.to_numeric(df["gaia_dr3_id"].astype(str).str.extract(r"(\d+)$")[0],
+                                      errors="coerce").astype("Int64")
+    return df
+
+
+def simbad_lookup(names) -> pd.DataFrame:
+    """Resolve names via SIMBAD. Unknown names are skipped."""
+    from astroquery.simbad import Simbad
+    last_err = None
+    for server in SIMBAD_SERVERS:
+        try:
+            s = Simbad()
+            s.server = server
+            s.add_votable_fields("otype", "sp_type", "ids")
+            rows = []
+            # note: one request per name; switch to query_objects if we resolve thousands.
+            for name in names:
+                r = s.query_object(name)
+                if len(r) == 0:
+                    continue
+                gaia = [i for i in str(r["ids"][0]).split("|") if i.startswith("Gaia DR3 ")]
+                rows.append({"name": name, "main_id": str(r["main_id"][0]),
+                             "otype": str(r["otype"][0]), "sp_type": str(r["sp_type"][0]),
+                             "gaia_dr3_id": int(gaia[0].split()[-1]) if gaia else None})
+            return pd.DataFrame(rows, columns=["name", "main_id", "otype", "sp_type", "gaia_dr3_id"])
+        except Exception as e:  # server down -> try the next mirror
+            last_err = e
+    raise RuntimeError(f"all SIMBAD servers failed: {last_err}")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="astroml.ingest")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("nearby").add_argument("max_pc", type=float)
+    c = sub.add_parser("cone")
+    for a in ("ra", "dec", "radius_deg"):
+        c.add_argument(a, type=float)
+    sub.add_parser("exoplanets")
+    sub.add_parser("simbad").add_argument("names", nargs="+")
+    args = p.parse_args(argv)
+
+    con = db.connect()
+    if args.cmd == "nearby":
+        n = db.upsert(con, "stars", gaia_nearby(args.max_pc))
+    elif args.cmd == "cone":
+        n = db.upsert(con, "stars", gaia_cone(args.ra, args.dec, args.radius_deg))
+    elif args.cmd == "exoplanets":
+        n = db.upsert(con, "planets", exoplanets())
+    else:
+        objs = simbad_lookup(args.names)
+        n = db.upsert(con, "objects", objs)
+        n += db.upsert(con, "stars", gaia_by_id(objs["gaia_dr3_id"].dropna().tolist()))
+    print(f"{args.cmd}: stored {n} rows in {db.DB_PATH}")
+
+
+if __name__ == "__main__":
+    main()
