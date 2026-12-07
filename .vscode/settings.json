@@ -2,5 +2,22 @@
   "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
   "python.testing.pytestEnabled": true,
   "python.testing.cwd": "${workspaceFolder}/python",
-  "python.testing.pytestArgs": ["-p", "no:warnings"]
+  "python.testing.pytestArgs": ["-p", "no:warnings"],
+
+  // C++: the project lives in cpp/ (not the repo root), built by CMake Tools with MSVC.
+  "cmake.sourceDirectory": "${workspaceFolder}/cpp",
+  "cmake.buildDirectory": "${workspaceFolder}/cpp/build",
+  "cmake.generator": "Visual Studio 18 2026",
+  "cmake.configureOnOpen": true,
+  "cmake.configureSettings": {
+    "pybind11_DIR": "${workspaceFolder}/.venv/Lib/site-packages/pybind11/share/cmake/pybind11",
+    "Python_EXECUTABLE": "${workspaceFolder}/.venv/Scripts/python.exe"
+  },
+  // Run/Debug from the CMake status bar: test_engine needs to know where the MIST tracks are.
+  "cmake.debugConfig": {
+    "args": ["${workspaceFolder}/data/mist"],
+    "cwd": "${workspaceFolder}"
+  },
+  // IntelliSense gets include paths (include/, pybind11, Python.h) and C++20 from CMake.
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools"
 }
