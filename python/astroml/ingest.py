@@ -44,6 +44,23 @@ def gaia_nearby(max_pc: float, limit: int = 50_000) -> pd.DataFrame:
     return _gaia(f"g.parallax > {1000.0 / float(max_pc)} AND g.parallax_over_error > 10", limit)
 
 
+def gaia_hr_sample(max_pc: float, n: int = 20_000) -> pd.DataFrame:
+    """A RANDOM sample of ~n stars out to max_pc that have Gaia temperature + luminosity: fills the
+    whole HR diagram (giants are too rare to show up within 100 pc). Gaia's FLAME luminosity already
+    corrects for interstellar dust, so distant stars land in the right place.
+    "TOP n" alone would return one patch of sky (storage order), hence the random_index cut:
+    random_index is a random permutation of 0..1.8e9 over all Gaia sources."""
+    where = (f"g.parallax > {1000.0 / float(max_pc)} AND g.parallax_over_error > 5 "
+             "AND a.lum_flame IS NOT NULL AND a.teff_gspphot IS NOT NULL")
+    cut = 2e6  # first guess: ~1% of these Gaia sources qualify (depends on max_pc), then rescale
+    for _ in range(4):
+        df = _gaia(f"g.random_index < {int(cut)} AND {where}", n)
+        if len(df) >= 0.5 * n or cut >= 1.8e9:
+            return df
+        cut = min(1.8e9, cut * min(50.0, 1.2 * n / max(len(df), 1)))
+    return df
+
+
 def gaia_cone(ra: float, dec: float, radius_deg: float, limit: int = 50_000) -> pd.DataFrame:
     return _gaia(f"CONTAINS(POINT('ICRS', g.ra, g.dec), "
                  f"CIRCLE('ICRS', {float(ra)}, {float(dec)}, {float(radius_deg)})) = 1", limit)

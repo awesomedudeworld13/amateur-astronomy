@@ -66,4 +66,20 @@ class AppTest {
         assertEquals("4.57 Gyr", MainApp.formatYears(4.57e9));
         assertEquals("672 kyr", MainApp.formatYears(672_000));
     }
+
+    @Test
+    void riskAndParamsJsonMap() {
+        Api.Risk r = Api.GSON.fromJson("""
+            {"source_id": "-27989", "name": "* alf Ori", "distance_pc": 131.0, "mass": 13.6, "mass_lo": 13.2,
+             "mass_hi": 14.4, "phase_name": "core helium burning", "life_used": 0.91, "time_left_yr": 1.45e6,
+             "time_left_lo": 1.26e6, "time_left_hi": 1.53e6, "hip": "27989", "phase": 3}
+            """, Api.Risk.class);
+        assertEquals("-27989", r.sourceId());
+        assertEquals(1.45e6, r.timeLeftYr());
+        Star s = Api.GSON.fromJson("""
+            {"source_id": "1", "ra": 0, "dec": 0, "params": {"mh": [{"value": -0.1, "lo": -0.15, "hi": -0.05, "method": "xp_mlp"}]}}
+            """, Star.class);
+        assertEquals("xp_mlp", s.params().get("mh").getFirst().method());
+        assertEquals("1.50 Tyr", MainApp.formatYears(1.5e12));
+    }
 }

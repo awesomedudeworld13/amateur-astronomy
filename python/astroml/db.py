@@ -33,11 +33,19 @@ CREATE TABLE IF NOT EXISTS planets (        -- NASA Exoplanet Archive pscomppars
     st_age REAL, sy_dist REAL,              -- Gyr, pc
     fetched_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS mass_estimates (  -- astroml.masses, for stars Gaia has no mass for
-    source_id INTEGER PRIMARY KEY,
-    mass REAL, mass_lo REAL, mass_hi REAL,  -- M_sun: median and 16th-84th percentile
-    method TEXT,
-    fetched_at TEXT DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS star_params (     -- every estimated parameter, from any method
+    source_id INTEGER,
+    param  TEXT,                             -- mass, teff, logg, mh, alpham, fe_h, c_fe, mg_fe, ...
+    value REAL, lo REAL, hi REAL,            -- median and 16th-84th percentile (same units as stars)
+    method TEXT,                             -- ml_photometry, xp_mlp, hipparcos_bv, ...
+    fetched_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (source_id, param, method)
+);
+CREATE TABLE IF NOT EXISTS aliases (         -- other catalogs' names for our stars
+    source_id INTEGER,                       -- Gaia DR3 id, or NEGATIVE for stars we created
+    catalog TEXT,                            -- 'hip', 'ztf', 'user', ...
+    ext_id  TEXT,
+    PRIMARY KEY (catalog, ext_id)
 );
 CREATE TABLE IF NOT EXISTS objects (        -- SIMBAD name resolution
     name        TEXT PRIMARY KEY,           -- what we asked for
@@ -55,6 +63,12 @@ def connect(path=DB_PATH) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
     con.executescript(SCHEMA)
+    # note: one-off migration from milestone 6a's table; delete once every DB has run it
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='mass_estimates'").fetchone():
+        with con:
+            con.execute("INSERT OR REPLACE INTO star_params (source_id, param, value, lo, hi, method, fetched_at) "
+                        "SELECT source_id, 'mass', mass, mass_lo, mass_hi, method, fetched_at FROM mass_estimates")
+            con.execute("DROP TABLE mass_estimates")
     return con
 
 

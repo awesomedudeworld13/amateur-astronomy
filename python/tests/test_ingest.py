@@ -53,3 +53,17 @@ def test_exoplanets(tmp_path):
     con = db.connect(tmp_path / "t.db")
     assert db.upsert(con, "planets", df) == len(df)
     assert con.execute("SELECT COUNT(*) FROM planets WHERE typeof(pl_rade) = 'blob'").fetchone()[0] == 0
+
+
+def test_hr_sample_widens_random_cut_until_enough_stars(monkeypatch):
+    from astroml import ingest
+    cuts = []
+
+    def fake(where, limit):  # pretend 1 in 1000 sources qualifies
+        cut = float(where.split("random_index < ")[1].split()[0])
+        cuts.append(cut)
+        return pd.DataFrame({"source_id": range(min(limit, int(cut / 1000)))})
+
+    monkeypatch.setattr(ingest, "_gaia", fake)
+    df = ingest.gaia_hr_sample(2000, n=20_000)
+    assert len(df) >= 10_000 and cuts[0] == 2e6 and len(cuts) == 2

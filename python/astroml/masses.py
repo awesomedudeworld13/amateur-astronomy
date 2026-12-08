@@ -205,10 +205,11 @@ def apply():
                      "WHERE parallax > 0 AND bp_rp IS NOT NULL", con)
     est = predict(df)
     res = pd.concat([df[["source_id"]], est], axis=1).dropna(subset=["mass"])
-    res["method"] = "ml_photometry"
+    res = res.rename(columns={"mass": "value", "mass_lo": "lo", "mass_hi": "hi"}).assign(param="mass",
+                                                                                          method="ml_photometry")
     with con:
-        con.execute("DELETE FROM mass_estimates")
-    db.upsert(con, "mass_estimates", res)
+        con.execute("DELETE FROM star_params WHERE param='mass' AND method='ml_photometry'")
+    db.upsert(con, "star_params", res)
     print(f"estimated {len(res)} of {len(df)} cached stars ({len(df) - len(res)} outside the model's range)")
 
 

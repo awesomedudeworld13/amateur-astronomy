@@ -10,6 +10,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Rectangle2D;
 import javafx.stage.Screen;
 import javafx.scene.Scene;
+import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
@@ -74,7 +75,9 @@ public final class MainApp extends Application {
         map.setOnSelect(s -> select(s.sourceId()));
         buildTable();
 
-        TabPane tabs = new TabPane(new Tab("HR diagram", hr), new Tab("3D map (parsecs)", map));
+        Tab riskTab = new Tab("Supernova risk", riskPane());
+        riskTab.setOnSelectionChanged(e -> { if (riskTab.isSelected()) loadRisk(); });
+        TabPane tabs = new TabPane(new Tab("HR diagram", hr), new Tab("3D map (parsecs)", map), riskTab);
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
 
         ScrollPane right = new ScrollPane(details);
@@ -197,6 +200,46 @@ public final class MainApp extends Application {
         }));
     }
 
+    private final TableView<Api.Risk> riskTable = new TableView<>();
+
+    private Node riskPane() {
+        Label note = wrapped("Stars of 8+ solar masses, soonest core collapse first. Time left comes from where the star"
+                + " sits on its evolution track; a red supergiant looks the same for its whole ~1 Myr helium-burning"
+                + " stage, so its range is wide (Betelgeuse: models here ~1.4 Myr, some studies ~0.1 Myr).");
+        note.setPadding(new Insets(6));
+        TableColumn<Api.Risk, String> name = new TableColumn<>("Star");
+        name.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().name()));
+        TableColumn<Api.Risk, String> mass = new TableColumn<>("Mass");
+        mass.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(fmt("%.1f", c.getValue().mass())));
+        TableColumn<Api.Risk, String> phase = new TableColumn<>("Stage");
+        phase.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().phaseName()));
+        TableColumn<Api.Risk, String> used = new TableColumn<>("Life used");
+        used.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(fmt("%.0f%%", 100 * c.getValue().lifeUsed())));
+        TableColumn<Api.Risk, String> left = new TableColumn<>("Time left");
+        left.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(formatYears(c.getValue().timeLeftYr()) + "  ("
+                + formatYears(c.getValue().timeLeftLo()) + " - " + formatYears(c.getValue().timeLeftHi()) + ")"));
+        TableColumn<Api.Risk, String> dist = new TableColumn<>("pc");
+        dist.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(
+                c.getValue().distancePc() == null ? "" : fmt("%.0f", c.getValue().distancePc())));
+        riskTable.getColumns().addAll(List.of(name, mass, phase, used, left, dist));
+        riskTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        riskTable.setPlaceholder(new Label("No candidates yet: run  python -m astroml.risk fetch  then  update"));
+        riskTable.getSelectionModel().selectedItemProperty().addListener((o, a, r) -> {
+            if (r != null) select(r.sourceId());
+        });
+        VBox box = new VBox(note, riskTable);
+        VBox.setVgrow(riskTable, Priority.ALWAYS);
+        return box;
+    }
+
+    private void loadRisk() {
+        api.risk(200).whenComplete(ui((list, err) -> {
+            if (err != null) { showError(err); return; }
+            riskTable.getItems().setAll(list);
+            status.setText(list.size() + " supernova candidates");
+        }));
+    }
+
     private void select(String sourceId) {
         player.stop();
         api.star(sourceId).whenComplete(ui((s, err) -> {
@@ -284,6 +327,7 @@ public final class MainApp extends Application {
                 : "-");
         row(g, "[Fe/H]", s.mh() == null ? "-" : fmt("%+.2f", s.mh()));
         details.getChildren().add(g);
+        addComposition(s);
 
         details.getChildren().add(section("Life stage"));
         if (s.state() != null) {
@@ -317,6 +361,31 @@ public final class MainApp extends Application {
         details.getChildren().addAll(controls, timeSlider, simLabel);
     }
 
+    /** Chemistry from the star's spectrum (python/astroml/xp.py), if we have it. */
+    private void addComposition(Star s) {
+        if (s.params() == null) return;
+        String[][] shown = {{"teff", "Temperature (spectrum)", "%,.0f K"}, {"logg", "Surface gravity log g", "%.2f"},
+                {"mh", "Metals [M/H]", "%+.2f"}, {"alpham", "Alpha elements [α/M]", "%+.2f"},
+                {"fe_h", "Iron [Fe/H]", "%+.2f"}, {"c_fe", "Carbon [C/Fe]", "%+.2f"}, {"n_fe", "Nitrogen [N/Fe]", "%+.2f"},
+                {"mg_fe", "Magnesium [Mg/Fe]", "%+.2f"}, {"si_fe", "Silicon [Si/Fe]", "%+.2f"},
+                {"ca_fe", "Calcium [Ca/Fe]", "%+.2f"}};
+        GridPane g = new GridPane(10, 4);
+        for (String[] k : shown) {
+            List<Api.Param> ps = s.params().get(k[0]);
+            if (ps == null) continue;
+            for (Api.Param p : ps) {
+                if (!"xp_mlp".equals(p.method()) || p.value() == null) continue;
+                double err = (p.hi() - p.lo()) / 2;
+                row(g, k[1], fmt(k[2], p.value()) + " ± " + fmt(k[2].replace("+", "").replace(",", ""), err));
+            }
+        }
+        if (g.getChildren().isEmpty()) return;
+        details.getChildren().add(section("Composition (from Gaia XP spectrum)"));
+        details.getChildren().add(g);
+        details.getChildren().add(wrapped("Estimated by a neural network trained on APOGEE. Gaia's spectra are low"
+                + " resolution: [M/H] and [α/M] are measured; single elements are mostly inferred from them."));
+    }
+
     private static void row(GridPane g, String k, String v) {
         int r = g.getRowCount();
         Label key = new Label(k);
@@ -342,11 +411,11 @@ public final class MainApp extends Application {
     private double parsePc() {
         try {
             double pc = Double.parseDouble(maxPc.getText().strip());
-            if (pc > 0 && pc <= 100) return pc;
+            if (pc > 0 && pc <= 5000) return pc;
         } catch (NumberFormatException ignored) {
             // fall through to the message
         }
-        status.setText("Distance must be a number between 0 and 100 pc.");
+        status.setText("Distance must be a number between 0 and 5000 pc.");
         return -1;
     }
 
@@ -368,6 +437,7 @@ public final class MainApp extends Application {
     /** 1234 -> "1.23 kyr", 4.6e9 -> "4.60 Gyr". */
     static String formatYears(double y) {
         double a = Math.abs(y);
+        if (a >= 1e12) return fmt("%.3g Tyr", y / 1e12);  // trillion years: red dwarf lifetimes
         if (a >= 1e9) return fmt("%.3g Gyr", y / 1e9);
         if (a >= 1e6) return fmt("%.3g Myr", y / 1e6);
         if (a >= 1e3) return fmt("%.3g kyr", y / 1e3);

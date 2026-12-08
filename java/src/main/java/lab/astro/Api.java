@@ -16,6 +16,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /** Client for the local Python API (python -m astroml.api). All calls are async: they never block the UI. */
@@ -41,7 +42,8 @@ public final class Api {
                        // ML mass estimate (python/astroml/masses.py), for stars Gaia has no mass for:
                        Double massEst, Double massEstLo, Double massEstHi, String massMethod,
                        // only on /stars/{id}:
-                       List<Planet> planets, Simbad simbad, State state, String stateNote) {
+                       List<Planet> planets, Simbad simbad, State state, String stateNote,
+                       Map<String, List<Param>> params) {
 
         public boolean onHrDiagram() { return teff != null && lum != null && teff > 0 && lum > 0; }
 
@@ -52,6 +54,13 @@ public final class Api {
 
         public String label() { return simbad != null ? simbad.mainId() : "Gaia DR3 " + sourceId; }
     }
+
+    /** One estimate of one parameter: median, 16-84% range, and the method that produced it. */
+    public record Param(Double value, Double lo, Double hi, String method) {}
+
+    /** A core-collapse supernova candidate from GET /risk. */
+    public record Risk(String sourceId, String name, Double distancePc, double mass, double massLo, double massHi,
+                       String phaseName, double lifeUsed, double timeLeftYr, double timeLeftLo, double timeLeftHi) {}
 
     public record FetchResult(String sourceId, String note) {}
 
@@ -72,6 +81,10 @@ public final class Api {
 
     public CompletableFuture<List<Star>> stars(double maxPc, int limit) {
         return send("GET", "/stars?max_pc=" + maxPc + "&limit=" + limit, new TypeToken<List<Star>>() {}.getType());
+    }
+
+    public CompletableFuture<List<Risk>> risk(int limit) {
+        return send("GET", "/risk?limit=" + limit, new TypeToken<List<Risk>>() {}.getType());
     }
 
     public CompletableFuture<Star> star(String sourceId) { return send("GET", "/stars/" + sourceId, Star.class); }

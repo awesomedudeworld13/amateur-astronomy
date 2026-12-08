@@ -10,7 +10,9 @@ import sqlite3
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Query
 
-from astroml import db, ingest, mist
+from pydantic import BaseModel
+
+from astroml import db, ingest, mist, pipeline, risk
 
 PHASES = {-1: "pre-main sequence", 0: "main sequence", 2: "red giant branch",
           3: "core helium burning", 4: "early AGB", 5: "thermally pulsing AGB",
@@ -20,8 +22,9 @@ STAR_COLS = ("source_id, ra, dec, parallax, distance_pc, pmra, pmdec, radial_vel
              "phot_g_mean_mag, bp_rp, teff, logg, mh, radius, lum, mass, age, evolstage")
 # Gaia columns + the ML mass estimate (astroml.masses) for stars Gaia has no mass for.
 STAR_SELECT = ("SELECT " + ", ".join(f"s.{c.strip()}" for c in STAR_COLS.split(",")) +
-               ", e.mass AS mass_est, e.mass_lo AS mass_est_lo, e.mass_hi AS mass_est_hi, "
-               "e.method AS mass_method FROM stars s LEFT JOIN mass_estimates e ON e.source_id = s.source_id")
+               ", e.value AS mass_est, e.lo AS mass_est_lo, e.hi AS mass_est_hi, e.method AS mass_method "
+               "FROM stars s LEFT JOIN star_params e "
+               "ON e.source_id = s.source_id AND e.param = 'mass' AND e.method = 'ml_photometry'")
 ASSUMED_AGE_YR = 5e9  # typical Milky Way disk star, used only when a low-mass star's age is unknown
 
 app = FastAPI(title="astro-ml-lab")
@@ -72,10 +75,15 @@ def _engine_inputs(star: dict) -> tuple[float, float, float, str | None]:
     if mass is None:
         raise HTTPException(422, "no mass for this star (not in Gaia, and outside the mass model's range: "
                                  "white dwarf or unusual star?)")
-    feh = star["mh"] if star["mh"] is not None else 0.0
-    if star["teff"] and star["lum"]:
+    xp_ = {k: e["value"] for k, v in star.get("params", {}).items() for e in v if e["method"] == "xp_mlp"}
+    feh = star["mh"] if star["mh"] is not None else xp_.get("mh", 0.0)
+    teff = star["teff"] or xp_.get("teff")
+    lum = star["lum"]
+    if not lum and teff and star["phot_g_mean_mag"] is not None:
+        lum = pipeline.luminosity(star["phot_g_mean_mag"], star["distance_pc"], teff)
+    if teff and lum:
         # Start from the star's observed spot on the HR diagram, so the simulated path begins at its dot.
-        st = _run(mist.engine().locate, mass, feh, math.log10(star["teff"]), math.log10(star["lum"]))
+        st = _run(mist.engine().locate, mass, feh, math.log10(teff), math.log10(lum))
         return mass, feh, st.age, None
     if star["age"] is not None:
         return mass, feh, star["age"] * 1e9, None
@@ -90,7 +98,12 @@ def _get_star(con, source_id: int) -> dict:
     row = con.execute(f"{STAR_SELECT} WHERE s.source_id = ?", (source_id,)).fetchone()
     if row is None:
         raise HTTPException(404, f"star {source_id} not in the local cache")
-    return _star_json(row)
+    s = _star_json(row)
+    s["params"] = {}  # every estimate we hold for this star: {param: [{value, lo, hi, method}, ...]}
+    for r in con.execute("SELECT param, value, lo, hi, method FROM star_params WHERE source_id = ? "
+                         "ORDER BY param, method", (source_id,)):
+        s["params"].setdefault(r[0], []).append(dict(zip(("value", "lo", "hi", "method"), r[1:])))
+    return s
 
 
 @app.get("/health")
@@ -129,7 +142,7 @@ def star(source_id: int, con=Depends(get_con)):
 
 
 @app.get("/stars/{source_id}/simulate")
-def simulate_star(source_id: int, span_yr: float = Query(1e6, gt=0, le=1e10),
+def simulate_star(source_id: int, span_yr: float = Query(1e6, gt=0, le=1e14),
                   steps: int = Query(100, ge=1, le=5000), con=Depends(get_con)):
     mass, feh, age, _ = _engine_inputs(_get_star(con, source_id))
     return [_state_json(s) for s in _run(mist.engine().evolve, mass, feh, age, span_yr, steps)]
@@ -137,16 +150,69 @@ def simulate_star(source_id: int, span_yr: float = Query(1e6, gt=0, le=1e10),
 
 @app.get("/simulate")
 def simulate(mass: float = Query(..., gt=0), feh: float = 0.0, age_yr: float = Query(..., ge=0),
-             span_yr: float = Query(1e6, gt=0, le=1e10), steps: int = Query(100, ge=1, le=5000)):
+             span_yr: float = Query(1e6, gt=0, le=1e14), steps: int = Query(100, ge=1, le=5000)):
     """Any hypothetical star: initial mass (M_sun), [Fe/H], current age."""
     return [_state_json(s) for s in _run(mist.engine().evolve, mass, feh, age_yr, span_yr, steps)]
+
+
+@app.get("/risk")
+def risk_list(limit: int = Query(50, gt=0, le=1000), con=Depends(get_con)):
+    """Core-collapse supernova candidates, soonest first (run: python -m astroml.risk fetch, update)."""
+    con.execute(risk.TABLE)
+    rows = con.execute(
+        "SELECT r.*, s.distance_pc, s.teff, s.lum, a.ext_id AS hip, o.main_id "
+        "FROM risk r JOIN stars s ON s.source_id = r.source_id "
+        "LEFT JOIN aliases a ON a.source_id = r.source_id AND a.catalog = 'hip' "
+        "LEFT JOIN objects o ON o.gaia_dr3_id = r.source_id "
+        "ORDER BY r.time_left_yr LIMIT ?", (limit,)).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["source_id"] = str(d["source_id"])
+        d["name"] = d.pop("main_id") or (f"HIP {d['hip']}" if d["hip"] else f"Gaia DR3 {d['source_id']}")
+        d["phase_name"] = PHASES.get(d["phase"], str(d["phase"]))
+        out.append(d)
+    return out
+
+
+class Observation(BaseModel):
+    """Whatever is known about a star; everything optional. flux = Gaia XP sampled spectrum (343 values)."""
+    flux: list[float] | None = None
+    teff: float | None = None
+    logg: float | None = None
+    mh: float | None = None
+    lum: float | None = None
+    mass: float | None = None
+    phot_g_mean_mag: float | None = None
+    bp_rp: float | None = None
+    parallax: float | None = None
+    distance_pc: float | None = None
+
+
+@app.post("/characterize")
+def characterize(obs: Observation, span_yr: float = Query(0, ge=0, le=1e14), steps: int = Query(100, ge=1, le=5000)):
+    """Any star, even one no catalog has: estimate everything we can, and its future if span_yr > 0."""
+    if obs.flux is not None and len(obs.flux) != 343:
+        raise HTTPException(422, "flux must be a Gaia XP sampled spectrum: 343 values, 336-1020 nm")
+    r = pipeline.characterize(obs.model_dump())
+    out = {"params": r["params"], "notes": r["notes"], "state": None, "simulation": None}
+    if r["state"] is not None:
+        st = r["state"]
+        out["state"] = _state_json(st)
+        if span_yr > 0:
+            sim = _run(mist.engine().evolve, r["params"]["mass"]["value"], r["feh"], st.age, span_yr, steps)
+            out["simulation"] = [_state_json(x) for x in sim]
+    return out
 
 
 # ---- fetch new data from the archives (slow: tens of seconds) ----
 
 @app.post("/fetch/nearby")
-def fetch_nearby(max_pc: float = Query(..., gt=0, le=100), con=Depends(get_con)):
-    return {"stored": db.upsert(con, "stars", ingest.gaia_nearby(max_pc))}
+def fetch_nearby(max_pc: float = Query(..., gt=0, le=5000), con=Depends(get_con)):
+    """Within 100 pc: every star. Farther: a random ~20k-star sample with temperature + luminosity,
+    so the HR diagram fills out (giants, supergiants) without downloading millions of stars."""
+    df = ingest.gaia_nearby(max_pc) if max_pc <= 100 else ingest.gaia_hr_sample(max_pc)
+    return {"stored": db.upsert(con, "stars", df)}
 
 
 @app.post("/fetch/cone")
