@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 
 from pydantic import BaseModel
 
-from astroml import db, ingest, mist, pipeline, risk
+from astroml import db, ingest, mist, pipeline, risk, transients
 
 PHASES = {-1: "pre-main sequence", 0: "main sequence", 2: "red giant branch",
           3: "core helium burning", 4: "early AGB", 5: "thermally pulsing AGB",
@@ -175,9 +175,21 @@ def risk_list(limit: int = Query(50, gt=0, le=1000), con=Depends(get_con)):
     return out
 
 
+@app.get("/transients")
+def transients_list(days: float = Query(30, gt=0, le=3650), limit: int = Query(200, gt=0, le=5000),
+                    con=Depends(get_con)):
+    """Recently classified ZTF transients, newest first (run: python -m astroml.transients poll)."""
+    import json
+    from astropy.time import Time
+    con.execute(transients.TABLE)
+    rows = con.execute("SELECT * FROM transients WHERE last_mjd >= ? ORDER BY last_mjd DESC LIMIT ?",
+                       (Time.now().mjd - days, limit)).fetchall()
+    return [{**dict(r), "probs": json.loads(r["probs"]) if r["probs"] else None} for r in rows]
+
+
 class Observation(BaseModel):
-    """Whatever is known about a star; everything optional. flux = Gaia XP sampled spectrum (343 values)."""
-    flux: list[float] | None = None
+    """Whatever is known about a star; everything optional. xp_coefficients = Gaia XP spectrum (55 BP + 55 RP)."""
+    xp_coefficients: list[float] | None = None
     teff: float | None = None
     logg: float | None = None
     mh: float | None = None
@@ -192,8 +204,8 @@ class Observation(BaseModel):
 @app.post("/characterize")
 def characterize(obs: Observation, span_yr: float = Query(0, ge=0, le=1e14), steps: int = Query(100, ge=1, le=5000)):
     """Any star, even one no catalog has: estimate everything we can, and its future if span_yr > 0."""
-    if obs.flux is not None and len(obs.flux) != 343:
-        raise HTTPException(422, "flux must be a Gaia XP sampled spectrum: 343 values, 336-1020 nm")
+    if obs.xp_coefficients is not None and len(obs.xp_coefficients) != 110:
+        raise HTTPException(422, "xp_coefficients must be a Gaia XP spectrum: 55 BP + 55 RP coefficients")
     r = pipeline.characterize(obs.model_dump())
     out = {"params": r["params"], "notes": r["notes"], "state": None, "simulation": None}
     if r["state"] is not None:

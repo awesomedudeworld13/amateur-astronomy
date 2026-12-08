@@ -113,7 +113,7 @@ def test_characterize_any_star(client):
     assert r["state"]["phase_name"] == "main sequence" and len(r["simulation"]) == 101
     empty = client.post("/characterize", json={}).json()
     assert empty["state"] is None and empty["notes"]
-    assert client.post("/characterize", json={"flux": [1.0] * 10}).status_code == 422
+    assert client.post("/characterize", json={"xp_coefficients": [1.0] * 10}).status_code == 422
 
 
 def test_xp_teff_fills_in_for_missing_gaia_params(client, monkeypatch):

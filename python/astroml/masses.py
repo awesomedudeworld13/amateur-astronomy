@@ -42,7 +42,8 @@ def mann_mass(abs_ks):
 def fetch(max_pc: float = 100):
     """Download the training sample: well-measured Gaia stars within max_pc, with 2MASS where matched."""
     import time
-    from astroquery.gaia import Gaia
+    from astroml.ingest import gaia
+    Gaia = gaia()
     def run(q):
         for attempt in range(3):
             try:

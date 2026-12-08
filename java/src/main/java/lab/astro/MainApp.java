@@ -77,7 +77,9 @@ public final class MainApp extends Application {
 
         Tab riskTab = new Tab("Supernova risk", riskPane());
         riskTab.setOnSelectionChanged(e -> { if (riskTab.isSelected()) loadRisk(); });
-        TabPane tabs = new TabPane(new Tab("HR diagram", hr), new Tab("3D map (parsecs)", map), riskTab);
+        Tab trTab = new Tab("Live transients", transientsPane());
+        trTab.setOnSelectionChanged(e -> { if (trTab.isSelected()) loadTransients(); });
+        TabPane tabs = new TabPane(new Tab("HR diagram", hr), new Tab("3D map (parsecs)", map), riskTab, trTab);
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
 
         ScrollPane right = new ScrollPane(details);
@@ -237,6 +239,51 @@ public final class MainApp extends Application {
             if (err != null) { showError(err); return; }
             riskTable.getItems().setAll(list);
             status.setText(list.size() + " supernova candidates");
+        }));
+    }
+
+    private final TableView<Api.Transient> trTable = new TableView<>();
+
+    private Node transientsPane() {
+        Label note = wrapped("New ZTF supernova candidates (last 30 days), typed from their light curves by our"
+                + " classifier; ALeRCE's own guess alongside. Double-click a row to open its page on alerce.online."
+                + " Refresh: python -m astroml.transients poll");
+        note.setPadding(new Insets(6));
+        double nowMjd = System.currentTimeMillis() / 86_400_000.0 + 40_587;  // Unix epoch = MJD 40587
+        TableColumn<Api.Transient, String> oid = new TableColumn<>("ZTF object");
+        oid.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().oid()));
+        TableColumn<Api.Transient, String> cls = new TableColumn<>("Type (ours)");
+        cls.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().cls() + fmt("  %.0f%%", 100 * c.getValue().prob())));
+        TableColumn<Api.Transient, String> alerce = new TableColumn<>("ALeRCE");
+        alerce.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().alerceClass() == null ? ""
+                : c.getValue().alerceClass() + (c.getValue().alerceProb() == null ? "" : fmt("  %.0f%%", 100 * c.getValue().alerceProb()))));
+        TableColumn<Api.Transient, String> peak = new TableColumn<>("Peak mag");
+        peak.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(fmt("%.1f", c.getValue().peakMag())));
+        TableColumn<Api.Transient, String> nDet = new TableColumn<>("Points");
+        nDet.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(String.valueOf(c.getValue().nDet())));
+        TableColumn<Api.Transient, String> age = new TableColumn<>("First seen");
+        age.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(fmt("%.1f d ago", nowMjd - c.getValue().firstMjd())));
+        trTable.getColumns().addAll(List.of(oid, cls, alerce, peak, nDet, age));
+        trTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
+        trTable.setPlaceholder(new Label("Nothing yet: run  python -m astroml.transients poll"));
+        trTable.setRowFactory(tv -> {
+            TableRow<Api.Transient> row = new TableRow<>();
+            row.setOnMouseClicked(e -> {
+                if (e.getClickCount() == 2 && !row.isEmpty())
+                    getHostServices().showDocument("https://alerce.online/object/" + row.getItem().oid());
+            });
+            return row;
+        });
+        VBox box = new VBox(note, trTable);
+        VBox.setVgrow(trTable, Priority.ALWAYS);
+        return box;
+    }
+
+    private void loadTransients() {
+        api.transients(30).whenComplete(ui((list, err) -> {
+            if (err != null) { showError(err); return; }
+            trTable.getItems().setAll(list);
+            status.setText(list.size() + " transients in the last 30 days");
         }));
     }
 

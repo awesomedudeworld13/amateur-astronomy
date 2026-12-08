@@ -25,8 +25,43 @@ PLANET_COLS = ("pl_name,hostname,gaia_dr3_id,pl_orbsmax,pl_rade,pl_bmasse,pl_orb
 SIMBAD_SERVERS = ["simbad.cds.unistra.fr", "simbad.harvard.edu"]
 
 
-def _gaia(where: str, limit: int) -> pd.DataFrame:
+_gaia_ready = False
+
+
+def env(key: str) -> str | None:
+    """A setting from the environment or the repo's .env file (gitignored; never commit secrets)."""
+    import os
+    from pathlib import Path
+    if os.environ.get(key):
+        return os.environ[key]
+    f = Path(__file__).resolve().parents[2] / ".env"
+    if f.exists():
+        for line in f.read_text(encoding="utf-8").splitlines():
+            k, _, v = line.partition("=")
+            if k.strip() == key and v.strip():
+                return v.strip()
+    return None
+
+
+def gaia():
+    """The astroquery Gaia client, logged in once if GAIA_USER/GAIA_PASSWORD are set in .env.
+    Anonymous access works too; a free archive account gets bigger quotas and longer job limits."""
+    global _gaia_ready
     from astroquery.gaia import Gaia
+    if not _gaia_ready:
+        _gaia_ready = True
+        user, password = env("GAIA_USER"), env("GAIA_PASSWORD")
+        if user and password:
+            try:
+                Gaia.login(user=user, password=password)
+                print("logged in to the Gaia archive", flush=True)
+            except Exception as e:  # wrong password / archive down: anonymous still works
+                print(f"Gaia login failed ({str(e)[:60]}); continuing anonymously", flush=True)
+    return Gaia
+
+
+def _gaia(where: str, limit: int) -> pd.DataFrame:
+    Gaia = gaia()
     q = (f"SELECT TOP {int(limit)} {GAIA_COLS} FROM gaiadr3.gaia_source AS g "
          f"LEFT JOIN gaiadr3.astrophysical_parameters AS a ON a.source_id = g.source_id "
          f"WHERE {where}")

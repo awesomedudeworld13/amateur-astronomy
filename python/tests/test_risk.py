@@ -24,7 +24,7 @@ def test_red_supergiant_is_a_progenitor_and_sun_is_not():
     assert risk.score(5772, 1.0) is None
 
 
-def test_risk_endpoint(tmp_path):
+def test_risk_endpoint(tmp_path, monkeypatch):
     import sqlite3
 
     import pandas as pd
@@ -36,6 +36,9 @@ def test_risk_endpoint(tmp_path):
     db.upsert(con, "stars", pd.DataFrame([dict(source_id=-27989, ra=88.8, dec=7.4, distance_pc=131.0,
                                                teff=3660.0, lum=47_000.0)]))
     db.upsert(con, "aliases", pd.DataFrame([dict(source_id=-27989, catalog="hip", ext_id="27989")]))
+    def no_simbad(names):  # offline test: SIMBAD "down", so the list falls back to HIP numbers
+        raise RuntimeError("offline")
+    monkeypatch.setattr(risk.ingest, "simbad_lookup", no_simbad)
     risk.update(con)
 
     def get_con():

@@ -1,6 +1,6 @@
 """Observations -> a complete star: temperature, composition, luminosity, radius, mass, age, future.
 
-    characterize({"flux": [...343 XP fluxes...], "phot_g_mean_mag": 9.1, "parallax": 25.0})
+    characterize({"xp_coefficients": [...55 BP + 55 RP...], "phot_g_mean_mag": 9.1, "parallax": 25.0})
 
 Give it whatever is known; it fills the rest, best source first, and says where each number came from:
   Teff, logg, [M/H], abundances   given  >  XP spectrum network (xp.py)
@@ -54,16 +54,16 @@ def _p(value, lo=None, hi=None, method=None):
 
 
 def characterize(obs: dict) -> dict:
-    """obs keys (all optional): flux, teff, logg, mh, lum, mass, phot_g_mean_mag, bp_rp, parallax, distance_pc."""
+    """obs keys (all optional): xp_coefficients, teff, logg, mh, lum, mass, phot_g_mean_mag, bp_rp, parallax, distance_pc."""
     p: dict[str, dict] = {}
     notes = []
     for k in ("teff", "logg", "mh", "lum", "mass"):
         if obs.get(k) is not None:
             p[k] = _p(obs[k], method="given")
 
-    if obs.get("flux") is not None:  # spectrum -> temperature, gravity, composition
+    if obs.get("xp_coefficients") is not None:  # spectrum -> temperature, gravity, composition
         from astroml import xp
-        lab = xp.predict([obs["flux"]]).iloc[0]
+        lab = xp.predict([obs["xp_coefficients"]]).iloc[0]
         if np.isnan(lab["teff"]):
             notes.append("The spectrum is unlike any training star (white dwarf? quasar? bad data?): not used.")
         else:

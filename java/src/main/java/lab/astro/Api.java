@@ -62,6 +62,11 @@ public final class Api {
     public record Risk(String sourceId, String name, Double distancePc, double mass, double massLo, double massHi,
                        String phaseName, double lifeUsed, double timeLeftYr, double timeLeftLo, double timeLeftHi) {}
 
+    /** A ZTF transient classified by python/astroml/transients.py (GET /transients). */
+    public record Transient(String oid, Double ra, Double dec, Double firstMjd, Double lastMjd, Integer nDet,
+                            Double peakMag, String cls, Double prob, Map<String, Double> probs,
+                            String alerceClass, Double alerceProb) {}
+
     public record FetchResult(String sourceId, String note) {}
 
     /** The API answered with an error; message is its "detail" text. */
@@ -85,6 +90,10 @@ public final class Api {
 
     public CompletableFuture<List<Risk>> risk(int limit) {
         return send("GET", "/risk?limit=" + limit, new TypeToken<List<Risk>>() {}.getType());
+    }
+
+    public CompletableFuture<List<Transient>> transients(double days) {
+        return send("GET", "/transients?days=" + days, new TypeToken<List<Transient>>() {}.getType());
     }
 
     public CompletableFuture<Star> star(String sourceId) { return send("GET", "/stars/" + sourceId, Star.class); }

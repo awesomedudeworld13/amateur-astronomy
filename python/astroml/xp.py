@@ -1,11 +1,13 @@
 """Stellar labels and chemical composition from Gaia XP spectra.
 
-    python -m astroml.xp fetch   # APOGEE DR17 labels + Gaia XP spectra for ~60k stars -> data/train/
-    python -m astroml.xp train   # PyTorch network: spectrum -> Teff, logg, [M/H], [alpha/M], [X/Fe]
-    python -m astroml.xp apply   # labels for every cached star with an XP spectrum -> star_params
+    python -m astroml.xp fetch_bulk 10   # APOGEE labels + XP spectra from ESA's bulk files (~18 GB, streamed)
+    python -m astroml.xp train           # PyTorch network: spectrum -> Teff, logg, [M/H], [alpha/M], [X/Fe]
+    python -m astroml.xp apply           # labels for every cached star with an XP spectrum -> star_params
 
 Gaia XP spectra: every star brighter than G = 17.65 has a low-resolution spectrum from Gaia's blue
-(BP) and red (RP) prisms, 336-1020 nm. "Sampled" = flux at 343 wavelengths, 2 nm apart.
+(BP) and red (RP) prisms, 336-1020 nm. Gaia stores each one as 55 + 55 coefficients of smooth basis
+functions (like a Fourier series for a curve); the network reads those 110 numbers directly, as the
+published XP models do (Andrae et al. 2023, Zhang et al. 2023).
 APOGEE DR17: a high-resolution infrared spectrograph that measured Teff, logg and the abundances of
 ~20 elements for ~650k stars. It is the teacher: the network learns to read APOGEE's answers off
 Gaia's much blurrier spectra, so it can then do it for the ~220 million stars APOGEE never observed.
@@ -18,12 +20,15 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-PARTS = ROOT / "data" / "train" / "xp_parts"
+BULK_PARTS = ROOT / "data" / "train" / "xp_bulk"
+TMP = ROOT / "data" / "tmp"
 TRAIN = ROOT / "data" / "train" / "xp_apogee.parquet"
 VIZIER_SERVER = "vizier.cfa.harvard.edu"  # CDS's own VizieR returns 404 (like SIMBAD did)
-N_TRAIN = 60_000
 BATCH = 500  # Gaia DataLink allows 5000 per request, but big ones get dropped when it is busy
-WAVELENGTH_NM = np.arange(336, 1021, 2)  # XP sampled grid, 343 points
+N_COEF = 55  # per prism
+BULK_LIST = "https://gaia-dr4.eu-1.cdn77-storage.com/"  # ESA's bulk-download storage (listing API)
+BULK_URL = "https://cdn.gea.esac.esa.int/"
+BULK_PREFIX = "Gaia/gdr3/Spectroscopy/xp_continuous_mean_spectrum/"
 
 # APOGEE column -> our label name. Errors are "e_" + column, bad-value flags "f_" + column.
 LABELS = {"Teff": "teff", "logg": "logg", "[M/H]": "mh", "[a/M]": "alpham", "[Fe/H]": "fe_h",
@@ -55,19 +60,24 @@ def apogee() -> pd.DataFrame:
 
 
 def _parse(v) -> np.ndarray:
-    """XP arrays arrive as text like '(1.0e-17, 2.0e-17, ...)' in the CSV."""
+    """XP arrays arrive as text like '[1.0e-17, 2.0e-17, ...]' in CSV files."""
     if isinstance(v, str):
-        return np.array(v.strip("()[]").split(","), dtype=np.float32)
+        return np.array(v.strip("()[]\"").split(","), dtype=np.float32)
     return np.asarray(v, dtype=np.float32)
 
 
-def xp_sampled(ids) -> pd.DataFrame:
-    """Gaia XP sampled spectra (W/m^2/nm at WAVELENGTH_NM) for up to 5000 source_ids."""
-    from astroquery.gaia import Gaia
-    tries = 10  # Gaia's spectra service (DataLink) can be down for hours: back off up to 10 min
+def _coefficients(bp, rp) -> list:
+    return np.concatenate([_parse(bp)[:N_COEF], _parse(rp)[:N_COEF]]).tolist()
+
+
+def xp_continuous(ids) -> pd.DataFrame:
+    """XP coefficients for up to 5000 source_ids from Gaia's DataLink service (for apply / new stars)."""
+    from astroml.ingest import gaia
+    Gaia = gaia()
+    tries = 10  # DataLink can be down for hours: back off up to 10 min
     for attempt in range(tries):
         try:
-            res = Gaia.load_data(ids=[int(i) for i in ids], retrieval_type="XP_SAMPLED",
+            res = Gaia.load_data(ids=[int(i) for i in ids], retrieval_type="XP_CONTINUOUS",
                                  data_structure="DATAMODEL_GAIA", data_release="Gaia DR3", format="csv")
             break
         except Exception as e:
@@ -81,33 +91,90 @@ def xp_sampled(ids) -> pd.DataFrame:
         for t in tables:
             t = t.to_table() if hasattr(t, "to_table") else t
             for r in t:
-                rows.append((int(r["source_id"]), _parse(r["flux"])))
-    return pd.DataFrame(rows, columns=["source_id", "flux"])
+                rows.append((int(r["source_id"]), _coefficients(r["bp_coefficients"], r["rp_coefficients"])))
+    return pd.DataFrame(rows, columns=["source_id", "xp"])
 
 
-def fetch():
+def bulk_files() -> pd.DataFrame:
+    """ESA's bulk XP files: key, size, and the HEALPix level-8 range each covers."""
+    import re
+
+    import requests
+    keys, sizes, marker = [], [], ""
+    while True:
+        r = requests.get(BULK_LIST, params={"prefix": BULK_PREFIX, "delimiter": "/", "marker": marker}, timeout=60)
+        r.raise_for_status()
+        k = re.findall(r"<Key>([^<]+)</Key>", r.text)
+        keys += k
+        sizes += [int(x) for x in re.findall(r"<Size>(\d+)</Size>", r.text)]
+        if "<IsTruncated>true" not in r.text or not k:
+            break
+        marker = k[-1]
+    f = pd.DataFrame({"key": keys, "size": sizes})
+    f = f[f["key"].str.endswith(".csv.gz")].copy()
+    rng = f["key"].str.extract(r"_(\d+)-(\d+)\.csv").astype(int)
+    f["lo"], f["hi"] = rng[0], rng[1]
+    return f.sort_values("lo").reset_index(drop=True)
+
+
+def _download(url: str, dest: Path):
+    import requests
+    part = dest.with_suffix(".part")
+    for attempt in range(3):
+        try:
+            with requests.get(url, stream=True, timeout=120) as r:
+                r.raise_for_status()
+                with open(part, "wb") as out:
+                    for chunk in r.iter_content(8 << 20):
+                        out.write(chunk)
+            part.replace(dest)
+            return
+        except Exception as e:
+            if attempt == 2:
+                raise
+            print(f"  download failed ({str(e)[:80]}), retrying", flush=True)
+            time.sleep(30)
+
+
+def fetch_bulk(n_files: int = 10):
+    """The n bulk files richest in APOGEE stars: download one, keep only APOGEE stars, delete it."""
     t0 = time.time()
-    print("APOGEE DR17 labels...", flush=True)
     labels = apogee()
-    print(f"  {len(labels)} good stars with a Gaia id ({time.time() - t0:.0f}s)", flush=True)
-    sample = labels.sample(min(N_TRAIN, len(labels)), random_state=1).reset_index(drop=True)
-    PARTS.mkdir(parents=True, exist_ok=True)
-    for k in range(0, len(sample), BATCH):
-        part = PARTS / f"batch_{k // BATCH:03d}.parquet"
-        if part.exists():  # resumable: the archive is flaky and this takes ~1-2 h
+    labels.to_parquet(TRAIN.parent / "apogee_labels.parquet")
+    files = bulk_files()
+    hp8 = (labels["source_id"] // 2 ** 35 // 256).to_numpy()  # HEALPix level 8 from the Gaia id
+    files["n_apogee"] = np.bincount(np.searchsorted(files["lo"].to_numpy(), hp8, side="right") - 1,
+                                    minlength=len(files))
+    pick = files.sort_values("n_apogee", ascending=False).head(int(n_files))
+    print(f"{len(labels)} APOGEE stars; {len(pick)} files, {pick['size'].sum() / 1e9:.0f} GB, "
+          f"{pick['n_apogee'].sum()} APOGEE stars in them", flush=True)
+    want = set(labels["source_id"])
+    BULK_PARTS.mkdir(parents=True, exist_ok=True)
+    TMP.mkdir(parents=True, exist_ok=True)
+    for k, row in enumerate(pick.itertuples()):
+        name = row.key.rsplit("/", 1)[1]
+        out = BULK_PARTS / name.replace(".csv.gz", ".parquet")
+        if out.exists():  # resumable
             continue
-        print(f"XP spectra {k}-{k + BATCH} of {len(sample)}...", flush=True)
-        xp = xp_sampled(sample["source_id"].iloc[k:k + BATCH])
-        xp["flux"] = xp["flux"].map(lambda a: a.tolist())
-        xp.to_parquet(part)
-        n = _write_train(sample)  # after every batch, so `train` can start on what's there so far
-        print(f"  {len(xp)} spectra, {n} in the training file ({time.time() - t0:.0f}s)", flush=True)
-    print(f"{_write_train(sample)} stars with labels + spectra -> {TRAIN}")
+        gz = TMP / name
+        print(f"[{k + 1}/{len(pick)}] downloading {name} ({row.size / 1e9:.1f} GB)...", flush=True)
+        _download(BULK_URL + row.key, gz)
+        keep = []
+        for chunk in pd.read_csv(gz, comment="#", usecols=["source_id", "bp_coefficients", "rp_coefficients"],
+                                 chunksize=100_000):
+            chunk = chunk[chunk["source_id"].isin(want)]
+            keep += [(int(s), _coefficients(b, r)) for s, b, r in
+                     zip(chunk["source_id"], chunk["bp_coefficients"], chunk["rp_coefficients"])]
+        pd.DataFrame(keep, columns=["source_id", "xp"]).to_parquet(out)
+        gz.unlink()  # ~2 GB each: only the APOGEE stars are kept
+        n = _write_train(labels)
+        print(f"  {len(keep)} APOGEE stars kept; {n} in the training file ({time.time() - t0:.0f}s)", flush=True)
+    print(f"{_write_train(labels)} stars with labels + spectra -> {TRAIN}")
 
 
-def _write_train(sample: pd.DataFrame) -> int:
-    xp = pd.concat([pd.read_parquet(p) for p in sorted(PARTS.glob("batch_*.parquet"))], ignore_index=True)
-    df = sample.merge(xp, on="source_id")  # stars without an XP spectrum drop out here
+def _write_train(labels: pd.DataFrame) -> int:
+    xp = pd.concat([pd.read_parquet(p) for p in sorted(BULK_PARTS.glob("*.parquet"))], ignore_index=True)
+    df = labels.merge(xp.drop_duplicates("source_id"), on="source_id")
     df.to_parquet(TRAIN.with_suffix(".tmp"))
     TRAIN.with_suffix(".tmp").replace(TRAIN)  # never leave a half-written file for `train` to read
     return len(df)
@@ -119,11 +186,11 @@ MODEL = ROOT / "models" / "xp_mlp.pt"
 NAMES = list(LABELS.values())
 
 
-def spectrum_inputs(flux) -> np.ndarray:
-    """Spectral SHAPE only: each spectrum divided by its own mean. The overall brightness depends on
+def spectrum_inputs(xp) -> np.ndarray:
+    """Spectral SHAPE only: each spectrum scaled to unit length. The overall brightness depends on
     distance, which says nothing about the star itself (distance enters later, for luminosity)."""
-    f = np.stack([np.asarray(x, dtype=np.float32) for x in flux])
-    return f / f.mean(axis=1, keepdims=True)
+    f = np.stack([np.asarray(x, dtype=np.float64) for x in xp])  # float64: squares can overflow float32
+    return (f / np.linalg.norm(f, axis=1, keepdims=True)).astype(np.float32)
 
 
 def _net(n_in: int, n_out: int):
@@ -151,7 +218,7 @@ def train(epochs: int = 80):
     from scipy.spatial import cKDTree
     torch.manual_seed(0)
     df = pd.read_parquet(TRAIN)
-    X = spectrum_inputs(df["flux"])
+    X = spectrum_inputs(df["xp"])
     Y = df[NAMES].to_numpy(dtype=np.float32)
     print(f"{len(df)} stars; labels present: " +
           ", ".join(f"{n} {np.isfinite(Y[:, i]).mean():.0%}" for i, n in enumerate(NAMES)), flush=True)
@@ -220,8 +287,8 @@ def train(epochs: int = 80):
     print(f"saved {MODEL}")
 
 
-def predict(flux) -> pd.DataFrame:
-    """Labels for a list of XP sampled spectra: columns <name>, <name>_lo, <name>_hi (+-1 sigma).
+def predict(xp) -> pd.DataFrame:
+    """Labels for a list of XP coefficient vectors (55 BP + 55 RP): columns <name>, <name>_lo, <name>_hi (+-1 sigma).
     Spectra unlike anything in training (white dwarfs, quasars...) get NaN, not a guess."""
     import torch
     from scipy.spatial import cKDTree
@@ -229,7 +296,7 @@ def predict(flux) -> pd.DataFrame:
     net = _net(len(m["x_mu"]), len(m["names"]))
     net.load_state_dict(m["state"])
     net.eval()
-    Xs = (spectrum_inputs(flux) - m["x_mu"]) / m["x_sd"]
+    Xs = (spectrum_inputs(xp) - m["x_mu"]) / m["x_sd"]
     with torch.no_grad():
         out = net(torch.from_numpy(Xs.astype(np.float32))).numpy()
     n = len(m["names"])
@@ -252,8 +319,8 @@ def apply():
     rows = []
     for k in range(0, len(ids), BATCH):
         print(f"XP spectra for cached stars {k}-{k + BATCH} of {len(ids)}...", flush=True)
-        xp = xp_sampled(ids[k:k + BATCH])
-        lab = predict(xp["flux"])
+        xp = xp_continuous(ids[k:k + BATCH])
+        lab = predict(xp["xp"])
         for name in NAMES:
             rows.append(pd.DataFrame({"source_id": xp["source_id"], "param": name, "value": lab[name],
                                       "lo": lab[f"{name}_lo"], "hi": lab[f"{name}_hi"], "method": "xp_mlp"}))
@@ -265,4 +332,5 @@ def apply():
 
 
 if __name__ == "__main__":
-    {"fetch": fetch, "train": train, "apply": apply}[sys.argv[1]]()
+    cmd = {"fetch_bulk": fetch_bulk, "train": train, "apply": apply}[sys.argv[1]]
+    cmd(*sys.argv[2:])
