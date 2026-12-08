@@ -26,7 +26,7 @@ import pandas as pd
 
 from astroml import db
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = db.ROOT
 LC_DIR = ROOT / "data" / "train" / "bts_lc"
 MODEL = ROOT / "models" / "transients_lgbm.txt"
 BTS_URL = "https://sites.astro.caltech.edu/ztf/bts/explorer.php"

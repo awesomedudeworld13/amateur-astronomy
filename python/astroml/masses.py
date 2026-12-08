@@ -23,7 +23,7 @@ import pandas as pd
 
 from astroml import db, mist
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = db.ROOT
 TRAIN = ROOT / "data" / "train" / "gaia_100pc.parquet"
 MODELS = ROOT / "models"
 QUANTILES = {"lo": 0.16, "mid": 0.5, "hi": 0.84}

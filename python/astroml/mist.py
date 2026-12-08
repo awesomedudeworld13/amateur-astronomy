@@ -15,10 +15,12 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
+from astroml import db
+
 URL = "https://mist.science/data/tarballs_v1.2/MIST_v1.2_feh_{tag}_afe_p0.0_vvcrit0.4_EEPS.txz"
 TAGS = ["m1.00", "m0.50", "m0.25", "p0.00", "p0.25", "p0.50"]
 KEEP = ["star_age", "star_mass", "log_L", "log_Teff", "log_R", "phase"]
-OUT = Path(__file__).resolve().parents[2] / "data" / "mist"
+OUT = db.ROOT / "data" / "mist"
 
 
 def shrink_eep(text: str) -> list[str]:

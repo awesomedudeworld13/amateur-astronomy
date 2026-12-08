@@ -73,7 +73,24 @@ It listens on http://127.0.0.1:8000 (this PC only); the interactive docs are at 
 | `GET /stars/{id}` | one star + planets + SIMBAD name + current evolutionary state |
 | `GET /stars/{id}/simulate?span_yr&steps` | +1 Myr (default) evolution of that star |
 | `GET /simulate?mass&feh&age_yr&span_yr&steps` | evolution of any hypothetical star |
+| `GET /stars/count` · `/planets/count` · `/objects/count` | row count of one table |
+| `GET /risk?limit` | supernova candidates, soonest first |
+| `GET /transients?days&limit` | recent supernova-like transients with their predicted type |
+| `POST /characterize?span_yr&steps` | any star from whatever is known about it (below) |
 | `POST /fetch/nearby?max_pc` · `/fetch/cone?ra&dec&radius_deg` · `/fetch/name?name` | pull new data from Gaia/SIMBAD into the cache |
+
+### Characterize any star
+POST whatever you know about a star as JSON (every field is optional). You get back its temperature, luminosity, radius, mass, life stage and, with `span_yr`, its future. Each value has a lo/hi range and the method it came from.
+- **Brightness and distance:** `phot_g_mean_mag`, `bp_rp`, `parallax` (mas), `distance_pc`
+- **Measured properties:** `teff`, `logg`, `mh`, `lum`, `mass`
+- **Spectrum:** `xp_coefficients` (Gaia XP, 55 BP + 55 RP)
+- **Errors:** `teff_err`, `parallax_error`, `phot_g_mean_mag_error`; these give lo/hi error bars on luminosity and radius
+- **Young stars:** `young`, `j_m` (2MASS J), `ks_m`, `w1mpro`..`w4mpro`. A disk in the infrared marks a star as young, and then pre-main-sequence tracks are used.
+
+Example, the young star BP Tau (gives about 2.7 Myr and 0.86 solar masses):
+```json
+{"bp_rp": 1.636, "j_m": 9.098, "parallax": 7.85, "young": true}
+```
 
 Gaia ids are sent as **strings**: they're 19 digits, which doesn't fit exactly in a JSON number.
 

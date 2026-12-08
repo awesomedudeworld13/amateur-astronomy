@@ -34,7 +34,7 @@ def env(key: str) -> str | None:
     from pathlib import Path
     if os.environ.get(key):
         return os.environ[key]
-    f = Path(__file__).resolve().parents[2] / ".env"
+    f = db.ROOT / ".env"
     if f.exists():
         for line in f.read_text(encoding="utf-8").splitlines():
             k, _, v = line.partition("=")

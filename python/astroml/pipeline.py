@@ -26,8 +26,18 @@ _BC_HOT = (6.000e-02, 6.731e-05, -6.647e-08, 2.859e-11, -7.197e-15)   # 4000-800
 _BC_COOL = (1.749e+00, 1.977e-03, 3.737e-07, -8.966e-08, -4.183e-11)  # 3300-4000 K
 
 
+# Hot stars (Gaia's polynomial stops at 8000 K): Mamajek's dwarf table, A5V-O3V, Teff vs BC_V.
+# For these stars G - V is within +-0.02 mag, so BC_G = BC_V.
+_T_HOT = (8100, 8600, 9300, 9700, 10400, 10700, 12300, 14000, 15700, 17000, 18500, 20600, 24500,
+          26000, 29000, 31400, 33300, 35100, 37100, 39500, 41400, 44900)
+_BC_V_HOT = (0.00, -0.04, -0.14, -0.21, -0.36, -0.42, -0.73, -1.05, -1.34, -1.54, -1.77, -2.03, -2.44,
+             -2.58, -2.83, -2.99, -3.11, -3.24, -3.41, -3.57, -3.76, -4.01)
+
+
 def bc_g(teff: float) -> float | None:
-    """Magnitudes to add to G to account for the light Gaia's band doesn't see. None outside 3300-8000 K."""
+    """Magnitudes to add to G to account for the light Gaia's band doesn't see. None outside 3300-44900 K."""
+    if 8000 < teff <= 44900:
+        return float(np.interp(teff, _T_HOT, _BC_V_HOT))
     if not 3300 <= teff <= 8000:
         return None
     a = _BC_COOL if teff < 4000 else _BC_HOT
@@ -53,8 +63,27 @@ def _p(value, lo=None, hi=None, method=None):
     return {"value": value, "lo": lo, "hi": hi, "method": method}
 
 
+N_DRAWS = 2000  # Monte Carlo: redo the calculation for 2000 versions of the star, each input nudged by its error
+
+
+def _draws(value, sigma, rng):
+    return value + sigma * rng.standard_normal(N_DRAWS)
+
+
+def _pct(draws):
+    """(16th, 84th) percentile of the draws that worked; (None, None) when the inputs had no errors."""
+    d = np.asarray(draws, dtype=float)  # None (no bolometric correction) becomes NaN
+    d = d[np.isfinite(d)]
+    if len(d) == 0 or d.max() == d.min():
+        return None, None
+    return float(np.percentile(d, 16)), float(np.percentile(d, 84))
+
+
 def characterize(obs: dict) -> dict:
-    """obs keys (all optional): xp_coefficients, teff, logg, mh, lum, mass, phot_g_mean_mag, bp_rp, parallax, distance_pc."""
+    """obs keys (all optional): xp_coefficients, teff, logg, mh, lum, mass, phot_g_mean_mag, bp_rp, parallax, distance_pc,
+    and 1-sigma errors teff_err (K), parallax_error (mas), phot_g_mean_mag_error (mag) for the lum/radius error bars.
+    Young stars: young=True, or infrared magnitudes ks_m, w1mpro..w4mpro (a disk shows as an excess); j_m (2MASS J)
+    then gives Teff and L from BP-RP + J."""
     p: dict[str, dict] = {}
     notes = []
     for k in ("teff", "logg", "mh", "lum", "mass"):
@@ -76,18 +105,65 @@ def characterize(obs: dict) -> dict:
     dist = obs.get("distance_pc") or (1000 / obs["parallax"] if obs.get("parallax", 0) and obs["parallax"] > 0 else None)
     if dist:
         p["distance_pc"] = _p(dist, method="given" if obs.get("distance_pc") else "parallax")
-    if "lum" not in p and "teff" in p and dist and obs.get("phot_g_mean_mag") is not None:
-        L = luminosity(obs["phot_g_mean_mag"], dist, p["teff"]["value"])
-        if L:  # note: no error propagation into L yet (Teff error -> BC, parallax error -> distance)
-            p["lum"] = _p(L, method="G + distance + BC_G")
+
+    # Is it a newborn star? Either the caller says so, or warm dust from a disk shows in the infrared.
+    from astroml import protostars
+    young = bool(obs.get("young"))
+    slope = protostars.spectral_index({k: obs[k] for k in protostars.BANDS if obs.get(k) is not None})
+    if slope:
+        cls = protostars.classify(slope[0])
+        p["ir_slope"] = _p(slope[0], method=f"Ks + WISE spectral index: Class {cls}")
+        if cls != "III":
+            young = True
+            notes.append(f"Infrared excess (Class {cls}): a young star with a dusty disk, so pre-main-sequence tracks are used.")
+    if young and "teff" not in p and obs.get("bp_rp") is not None and obs.get("j_m") is not None and dist:
+        tl = protostars.teff_lum(obs["bp_rp"], obs["j_m"], dist)
+        if tl:
+            p["teff"] = _p(tl[0], tl[0] - 270, tl[0] + 270, "BP-RP (young K/M star)")  # +-270 K: scatter vs spectra
+            if "lum" not in p:
+                p["lum"] = _p(tl[1], tl[1] / 10 ** 0.16, tl[1] * 10 ** 0.16, "2MASS J + distance + BC_J")
+
+    rng = np.random.default_rng(0)  # fixed seed: the same star always gets the same error bars
+    teffs = lums = None
+    if "teff" in p:
+        t = p["teff"]
+        s_t = obs.get("teff_err") or ((t["hi"] - t["lo"]) / 2 if t["lo"] is not None and t["hi"] is not None else 0.0)
+        teffs = _draws(t["value"], s_t, rng)
+    g = obs.get("phot_g_mean_mag")
+    if "lum" not in p and "teff" in p and dist and g is not None:
+        L = luminosity(g, dist, p["teff"]["value"])
+        if L:
+            s_plx = 0.0 if obs.get("distance_pc") else (obs.get("parallax_error") or 0.0)
+            with np.errstate(divide="ignore"):  # a parallax draw of exactly 0 would mean infinite distance
+                dists = 1000 / _draws(obs["parallax"], s_plx, rng) if s_plx else np.full(N_DRAWS, dist)
+            gs = _draws(g, obs.get("phot_g_mean_mag_error") or 0.0, rng)
+            # draws with a negative parallax (star "behind us") are thrown away as NaN
+            lums = np.array([luminosity(gg, d, tt) if d > 0 else None for gg, d, tt in zip(gs, dists, teffs)], dtype=float)
+            p["lum"] = _p(L, *_pct(lums), method="G + distance + BC_G")
         else:
-            notes.append("No bolometric correction outside 3300-8000 K, so no luminosity.")
+            notes.append("No bolometric correction outside 3300-44900 K, so no luminosity.")
     if "lum" in p and "teff" in p:
-        p["radius"] = _p(radius(p["lum"]["value"], p["teff"]["value"]), method="Stefan-Boltzmann")
+        if lums is None:  # luminosity was given: only the temperature's error moves the radius
+            lums = np.full(N_DRAWS, p["lum"]["value"])
+        radii = [radius(lum, tt) if lum > 0 and tt > 0 else None for lum, tt in zip(lums, teffs)]
+        p["radius"] = _p(radius(p["lum"]["value"], p["teff"]["value"]), *_pct(radii), method="Stefan-Boltzmann")
 
     eng = mist.engine()
     feh = p["mh"]["value"] if "mh" in p else 0.0
     age = None
+    if young and "teff" in p and "lum" in p:
+        # locate()/fit_mass prefer the main sequence (most stars are there); a known young star is not.
+        pre = protostars.age_estimate(p["teff"]["value"], p["lum"]["value"])
+        if pre:
+            mass, age_myr, lo, hi = pre
+            p.setdefault("mass", _p(mass, *protostars.mass_range(p["teff"]["value"], p["lum"]["value"]),
+                                    "pre-main-sequence tracks"))
+            p["age_myr"] = _p(age_myr, lo, hi, "pre-main-sequence tracks")
+            age = age_myr * 1e6
+            feh = 0.0  # note: the young-star grid is solar-metal only; nearby young stars are close to solar
+        else:
+            notes.append("Marked young, but it sits on the main sequence or far from the young-star tracks: "
+                         "treated as an ordinary star.")
     if "mass" not in p and "teff" in p and "lum" in p:
         f = eng.fit_mass(feh, math.log10(p["teff"]["value"]), math.log10(p["lum"]["value"]))
         if f.ok:
@@ -110,8 +186,21 @@ def characterize(obs: dict) -> dict:
                 notes.append("Age unknown; assumed 5 Gyr (doesn't change the life stage of a star this light).")
             if age is not None:
                 state = eng.state(mass, feh, age)
+            else:
+                notes.append("Age unknown, so no life stage: add temperature and luminosity (or brightness and "
+                             "distance) to place it on its track.")
         except ValueError as e:  # mass outside the MIST grid
             notes.append(str(e))
+    elif "teff" in p and "lum" in p:  # enough data, but no normal star looks like this
+        t, lum = p["teff"]["value"], p["lum"]["value"]
+        if t < 2600:
+            notes.append("Too cool for a hydrogen-burning star: probably a brown dwarf (below ~0.08 M_sun), "
+                         "which the star tracks don't cover.")
+        elif t > 5000 and lum < 0.01:
+            notes.append("Hot but very faint: probably a white dwarf (a dead star's core), which the star tracks "
+                         "don't cover.")
+        else:
+            notes.append("This temperature and luminosity fit no star track; check the inputs.")
     else:
         notes.append("Not enough data for a mass: need a spectrum or temperature, plus brightness and distance.")
     return {"params": p, "state": state, "feh": feh, "notes": notes}

@@ -1,0 +1,61 @@
+from astroml.pipeline import characterize
+
+SUN = {"teff": 5772, "phot_g_mean_mag": 4.67, "distance_pc": 10}  # the Sun seen from 10 pc
+
+
+def test_errors_give_error_bars():
+    p = characterize({**SUN, "teff_err": 50})["params"]
+    assert 0.8 < p["lum"]["value"] < 1.25
+    assert p["lum"]["lo"] < p["lum"]["value"] < p["lum"]["hi"]
+    assert p["radius"]["lo"] < p["radius"]["value"] < p["radius"]["hi"]
+
+
+def test_no_errors_no_error_bars():
+    p = characterize(SUN)["params"]
+    assert p["lum"]["lo"] is None and p["lum"]["hi"] is None and p["radius"]["lo"] is None
+
+
+def test_worse_parallax_wider_bars():
+    star = {"teff": 5772, "phot_g_mean_mag": 9.67, "parallax": 10.0}  # same star at 100 pc
+    def width(err):
+        lum = characterize({**star, "parallax_error": err})["params"]["lum"]
+        return lum["hi"] - lum["lo"]
+    assert width(1.0) > width(0.1) > 0
+
+
+BP_TAU = {"bp_rp": 1.636, "j_m": 9.098, "parallax": 1000 / 127.4}  # Gaia DR3 + 2MASS; spectra say 1.6-4 Myr
+
+
+def test_young_star_gets_pre_main_sequence_age():
+    r = characterize({**BP_TAU, "young": True})
+    assert r["state"].phase == -1  # still contracting toward the main sequence
+    assert 1 < r["params"]["age_myr"]["value"] < 5
+    m = r["params"]["mass"]
+    assert m["lo"] <= m["value"] <= m["hi"]
+
+
+def test_disk_in_infrared_means_young():
+    # magnitudes with spectral index -1 (a Class II disk), as in test_protostars.mags_for
+    import math
+    from astroml.protostars import BANDS
+    disk = {k: -2.5 * math.log10(w ** 0 / z) for k, (w, z) in BANDS.items()}
+    r = characterize({**BP_TAU, **disk})
+    assert "Class II" in r["params"]["ir_slope"]["method"] and r["state"].phase == -1
+
+
+def test_hot_star_gets_luminosity_and_mass():
+    # Regulus-like B8 dwarf: 12300 K, G = 1.4, 24.3 pc -> L ~ 140-300 L_sun, mass ~ 3-4 M_sun
+    p = characterize({"teff": 12300, "phot_g_mean_mag": 1.4, "distance_pc": 24.3})["params"]
+    assert 100 < p["lum"]["value"] < 400 and 2.5 < p["mass"]["value"] < 5
+
+
+def test_off_track_objects_are_named():
+    assert "brown dwarf" in characterize({"teff": 2000, "lum": 1e-4})["notes"][0]
+    assert "white dwarf" in characterize({"teff": 10000, "lum": 1e-3})["notes"][0]
+    assert "Age unknown" in characterize({"mass": 2.0})["notes"][0]
+
+
+def test_given_luminosity_radius_bars_from_teff_only():
+    p = characterize({"teff": 5772, "lum": 1.0, "teff_err": 100})["params"]
+    assert p["lum"]["lo"] is None  # a given value keeps no invented error
+    assert p["radius"]["lo"] < 1.0 < p["radius"]["hi"]

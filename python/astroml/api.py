@@ -217,6 +217,16 @@ class Observation(BaseModel):
     bp_rp: float | None = None
     parallax: float | None = None
     distance_pc: float | None = None
+    teff_err: float | None = None  # 1-sigma errors, for luminosity and radius error bars
+    parallax_error: float | None = None
+    phot_g_mean_mag_error: float | None = None
+    young: bool | None = None  # known to be a newborn star (e.g. in a star-forming region)
+    j_m: float | None = None   # 2MASS J; with ks_m and WISE w1mpro..w4mpro the infrared shows a disk
+    ks_m: float | None = None
+    w1mpro: float | None = None
+    w2mpro: float | None = None
+    w3mpro: float | None = None
+    w4mpro: float | None = None
 
 
 @app.post("/characterize")

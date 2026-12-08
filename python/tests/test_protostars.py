@@ -3,7 +3,7 @@ import math
 import pandas as pd
 
 from astroml import mist
-from astroml.protostars import BANDS, age_estimate, classify, classify_all, spectral_index
+from astroml.protostars import BANDS, age_estimate, classify, classify_all, spectral_index, teff_lum
 
 
 def mags_for(alpha):
@@ -36,6 +36,15 @@ def test_ages_match_the_engine():
         st = eng.state(mass, 0.0, age_myr * 1e6)
         got_mass, got_age, lo, hi = age_estimate(10 ** st.logTeff, 10 ** st.logL)
         assert abs(got_mass / mass - 1) < 0.15 and lo <= age_myr <= hi and 0.6 < got_age / age_myr < 1.6
+
+
+def test_teff_lum_from_color_and_j():
+    # BP Tau (Gaia DR3 BP-RP, 2MASS J, parallax distance). Herczeg & Hillenbrand 2014 spectra give
+    # 3810 K and log L = -0.21 to -0.49
+    teff, lum = teff_lum(1.636, 9.098, 127.4)
+    assert 3800 < teff < 4300 and -0.6 < math.log10(lum) < 0.0
+    assert teff_lum(0.5, 9.0, 100.0) is None  # too hot for the table
+    assert teff_lum(2.0, float("nan"), 100.0) is None
 
 
 def test_no_age_for_main_sequence_or_missing_data():

@@ -1,11 +1,23 @@
 """Local SQLite cache for everything we pull from the archives."""
+import os
 import sqlite3
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-DB_PATH = Path(__file__).resolve().parents[2] / "data" / "astro.db"
+# One home for data and models, in a source checkout or after a pip install.
+def _home() -> Path:
+    """Where data/ and models/ live: $ASTROML_HOME if set, else the source checkout (repo root)
+    when running from it, else ~/.astroml (a pip install)."""
+    if os.environ.get("ASTROML_HOME"):
+        return Path(os.environ["ASTROML_HOME"])
+    repo = Path(__file__).resolve().parents[2]
+    return repo if (repo / "data").exists() else Path.home() / ".astroml"
+
+
+ROOT = _home()
+DB_PATH = ROOT / "data" / "astro.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS stars (          -- Gaia DR3 gaia_source + astrophysical_parameters

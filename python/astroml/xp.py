@@ -19,7 +19,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[2]
+from astroml import db
+
+ROOT = db.ROOT
 BULK_PARTS = ROOT / "data" / "train" / "xp_bulk"
 TMP = ROOT / "data" / "tmp"
 TRAIN = ROOT / "data" / "train" / "xp_apogee.parquet"
