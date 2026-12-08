@@ -112,6 +112,24 @@ def health(con=Depends(get_con)):
     return {"ok": True, **n}
 
 
+@app.get("/stars/count")
+def star_count(con=Depends(get_con)):
+    count = con.execute("SELECT COUNT(*) FROM stars").fetchone()[0]
+    return {"count": count}
+
+
+@app.get("/planets/count")
+def planet_count(con=Depends(get_con)):
+    count = con.execute("SELECT COUNT(*) FROM planets").fetchone()[0]
+    return {"count": count}
+
+
+@app.get("/objects/count")
+def object_count(con=Depends(get_con)):
+    count = con.execute("SELECT COUNT(*) FROM objects").fetchone()[0]
+    return {"count": count}
+
+
 @app.get("/stars")
 def stars(max_pc: float = Query(100, gt=0), limit: int = Query(5000, gt=0, le=100_000),
           with_params: bool = Query(False, description="only stars with Teff and luminosity (HR diagram)"),

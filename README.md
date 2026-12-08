@@ -16,7 +16,24 @@ Data comes from ESA Gaia, NASA (Exoplanet Archive, MAST), ZTF/ALeRCE, TNS and ot
 
 See [PLAN.md](PLAN.md) for the full plan and milestones.
 
-## Setup
+## Run it (everyday)
+Setup below is already done on this PC. Open the `StellarProject` folder in VS Code.
+
+| I want to... | Do this |
+|---|---|
+| Use the app and simulations | Terminal → Run Task → **run API** (leave it running), then Run Task → **run app (JavaFX)**. Pick a star; the simulation is on the right. |
+| Rebuild the C++ engine after editing `cpp/` | Stop the API (Ctrl+C in its terminal), then **Ctrl+Shift+B** |
+| Debug the C++ engine | Set a breakpoint, Run and Debug → **C++: engine tests** → F5 |
+| Run Python code | Open the file, Run and Debug → **Python: current file** → F5 |
+| List planets in their star's habitable zone | `.\.venv\Scripts\python -m astroml.habitability` |
+| Fetch, classify and age protostars within 500 pc | `.\.venv\Scripts\python -m astroml.protostars` |
+| Train the mass model (still in progress) | `.\.venv\Scripts\python -m astroml.masses fetch`, then `train`, then `apply` |
+
+The app does not call C++ directly: **app → API (Python) → engine (C++)**. So the API must be running, and the engine needs no separate start.
+
+The Gaia archive often answers `Error 500` to `masses fetch`; `train` and `apply` only work after a fetch succeeds.
+
+## Setup (new PC only)
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -e "python[dev]" pybind11

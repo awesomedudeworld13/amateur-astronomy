@@ -1,29 +1,44 @@
 {
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "label": "build engine (C++)",
-      "type": "shell",
-      "command": "cmake -S cpp -B cpp/build; if ($?) { cmake --build cpp/build --config Release }; if ($?) { ctest --test-dir cpp/build -C Release --output-on-failure }",
-      "options": { "shell": { "executable": "powershell.exe" } },
-      "group": { "kind": "build", "isDefault": true },
-      "problemMatcher": "$msCompile"
-    },
-    {
-      "label": "run API",
-      "type": "process",
-      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-      "args": ["-m", "astroml.api"],
-      "isBackground": true,
-      "problemMatcher": []
-    },
-    {
-      "label": "run app (JavaFX)",
-      "type": "process",
-      "command": "${workspaceFolder}/java/gradlew.bat",
-      "args": ["run", "--console=plain"],
-      "options": { "cwd": "${workspaceFolder}/java" },
-      "problemMatcher": []
-    }
-  ]
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build engine (C++)",
+            "type": "shell",
+            "command": "cmake -S cpp -B cpp/build; if ($?) { cmake --build cpp/build --config Release }; if ($?) { ctest --test-dir cpp/build -C Release --output-on-failure }",
+            "options": {
+                "shell": {
+                    "executable": "powershell.exe"
+                }
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "run API",
+            "type": "process",
+            "command": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "args": [
+                "-m",
+                "astroml.api"
+            ],
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "run app (JavaFX)",
+            "type": "process",
+            "command": "${workspaceFolder}/java/gradlew.bat",
+            "args": [
+                "run",
+                "--console=plain"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/java"
+            },
+            "problemMatcher": []
+        }
+    ]
 }

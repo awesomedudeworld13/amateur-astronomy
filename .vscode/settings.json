@@ -16,5 +16,6 @@
   },
   // IntelliSense gets include paths (include/, pybind11, Python.h) and C++20 from CMake.
   "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
-  "python-envs.defaultEnvManager": "ms-python.python:system"
+  "python-envs.defaultEnvManager": "ms-python.python:system",
+  "python.terminal.useEnvFile": true
 }

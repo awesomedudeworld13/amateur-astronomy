@@ -83,6 +83,24 @@ def test_errors(client):
     assert client.get("/health").json() == {"ok": True, "stars": 4,"planets": 1, "objects": 0}
 
 
+def test_star_count(client):
+    response = client.get("/stars/count").json()
+    assert "count" in response
+    assert response["count"] == 4
+
+
+def test_planet_count(client):
+    response = client.get("/planets/count").json()
+    assert "count" in response
+    assert response["count"] == 1
+
+
+def test_object_count(client):
+    response = client.get("/objects/count").json()
+    assert "count" in response
+    assert response["count"] == 0
+
+
 @pytest.mark.live
 def test_fetch_name_proxima(client):
     r = client.post("/fetch/name", params={"name": "Proxima Cen"}).json()
