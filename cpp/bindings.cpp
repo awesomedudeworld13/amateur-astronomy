@@ -35,6 +35,8 @@ PYBIND11_MODULE(stellar_engine, m) {
         .def_readonly("mass_lo", &MassFit::mass_lo)
         .def_readonly("mass_hi", &MassFit::mass_hi)
         .def_readonly("age", &MassFit::age)
+        .def_readonly("age_lo", &MassFit::age_lo)
+        .def_readonly("age_hi", &MassFit::age_hi)
         .def_readonly("phase", &MassFit::phase)
         .def("__repr__", [](const MassFit& f) {
             return f.ok ? "<MassFit " + std::to_string(f.mass) + " (" + std::to_string(f.mass_lo) + "-" +

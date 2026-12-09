@@ -219,6 +219,13 @@ def characterize(obs: dict) -> dict:
             hi = f.mass * 10 ** math.hypot(math.log10(f.mass_hi / f.mass), MASS_FLOOR)
             p["mass"] = _p(f.mass, lo, hi, "fit_mass (MIST tracks)")
             age = f.age
+            if "mh" not in p and not young:
+                notes.append("Metals [M/H] unknown, so assumed the same as the Sun's. Metal-poor stars are hotter "
+                             "and brighter for their mass, so if you know it, give mh= (it can shift mass and age "
+                             "a lot).")
+            if "age_myr" not in p and age <= AGE_UNIVERSE:  # every track passing near the star votes on the age
+                p["age_myr"] = _p(age / 1e6, f.age_lo / 1e6, min(f.age_hi, AGE_UNIVERSE) / 1e6,
+                                  "fit_mass (MIST tracks)")
     if "mass" not in p and ml_ok and obs["parallax"]:
         from amateurastro import masses
         try:
@@ -294,20 +301,41 @@ def _years(y: float) -> str:
     return f"{y:.0f} years"
 
 
+def _age_line(v: dict, st) -> str:
+    """Main-sequence stars barely change for billions of years, so their age is really a range: lead with it."""
+    best, lo, hi = v["value"] * 1e6, v["lo"], v["hi"]
+    from_ = f"  [from: {_METHODS.get(v['method'], v['method'])}]"
+    if lo is None or hi is None:
+        return f"Age: about {_years(best)}{from_}"
+    a, b = _years(lo * 1e6), _years(hi * 1e6)
+    if a.split(" ", 1)[1] == b.split(" ", 1)[1]:  # "516 million years", "688 million years" -> "516 and 688 million years"
+        a = a.split(" ", 1)[0]
+    if st is not None and st.phase == 0:
+        return f"Age: somewhere between {a} and {b} (best guess {_years(best)}){from_}"
+    return f"Age: about {_years(best)}, likely {a} to {b}{from_}"
+
+
 def summary(result: dict) -> str:
     """star()/characterize() result -> readable text. Use: print(amast.summary(amast.star("Vega")))"""
     lines = []
+    st = result.get("state")
     for k, v in result["params"].items():
+        if k == "age_myr":
+            lines.append(_age_line(v, st))
+            continue
         label, unit = _LABELS.get(k, (k, ""))
         text = f"{label}: {_num(v['value'])} {unit}".rstrip()
         if v.get("lo") is not None and v.get("hi") is not None:
             text += f", likely {_num(v['lo'])} to {_num(v['hi'])}"
         lines.append(f"{text}  [from: {_METHODS.get(v['method'], v['method'])}]")
-    st = result.get("state")
     if st is not None:
-        lines.append(f"Life stage: {PHASES.get(st.phase, st.phase)}, about {_years(st.age)} old")
+        stage = PHASES.get(st.phase, st.phase)
+        lines.append(f"Life stage: {stage}" if "age_myr" in result["params"] else
+                     f"Life stage: {stage}, about {_years(st.age)} old")
         if st.next_phase_in and st.next_phase_in > 0:
             nxt = "the end of its life" if st.next_phase == -99 else PHASES.get(st.next_phase, st.next_phase)
+            if st.mass < 0.25 and st.next_phase == 2:  # fully mixed: it burns all its hydrogen, never swells up
+                nxt = "the end of its hydrogen (it never becomes a red giant: it heats up, then fades to a white dwarf)"
             lines.append(f"Next: {nxt} in about {_years(st.next_phase_in)}")
     lk = result.get("looks") or {}
     if "spectral_type" in lk:

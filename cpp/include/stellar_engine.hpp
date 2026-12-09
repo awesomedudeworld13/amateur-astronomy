@@ -45,6 +45,8 @@ struct MassFit {
     double mass_lo = 0;      // 16th percentile
     double mass_hi = 0;      // 84th percentile
     double age = 0;          // yr, most likely age at the median mass
+    double age_lo = 0;       // yr, 16th percentile of age over all tracks that pass near the star
+    double age_hi = 0;       // yr, 84th percentile
     int phase = 0;           // most likely phase
 };
 

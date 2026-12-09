@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <utility>
  
 namespace fs = std::filesystem;
 
@@ -246,8 +247,15 @@ MassFit Engine::fit_mass(double feh, double logTeff, double logL, double sig_log
 
     // log posterior weight of each grid mass
     std::vector<double> logw(g.size(), -INFINITY);
+    // every track segment's age and log weight, for the age range
+    std::vector<std::pair<double, double>> ages;
     double closest_d2 = INFINITY;
     for (std::size_t k = 0; k < g.size(); ++k) {
+        // width of this grid point in log10(mass): half way to each neighbour
+        double m = g[k].init_mass;
+        double lo = k > 0 ? std::log10(g[k - 1].init_mass) : std::log10(m);
+        double hi = k + 1 < g.size() ? std::log10(g[k + 1].init_mass) : std::log10(m);
+        double prior = std::log(imf_per_logm(m)) + std::log(std::max((hi - lo) / 2, 1e-6));
         const std::vector<Point>& p = g[k].pts;
         double like = -INFINITY;  // log of sum over segments of exp(-d^2/2s^2) * duration
         for (std::size_t i = 0; i + 1 < p.size() && p[i].age < kUniverseAge; ++i) {
@@ -255,14 +263,11 @@ MassFit Engine::fit_mass(double feh, double logTeff, double logL, double sig_log
             if (duration <= 0) continue;
             Projection pr = project(p[i], p[i + 1], logTeff, logL, wt);
             closest_d2 = std::min(closest_d2, pr.d2);
-            like = logaddexp(like, -pr.d2 / two_s2 + std::log(duration));
+            double seg = -pr.d2 / two_s2 + std::log(duration);
+            like = logaddexp(like, seg);
+            ages.push_back({p[i].age + pr.f * duration, seg + prior});
         }
-        // width of this grid point in log10(mass): half way to each neighbour
-        double m = g[k].init_mass;
-        double lo = k > 0 ? std::log10(g[k - 1].init_mass) : std::log10(m);
-        double hi = k + 1 < g.size() ? std::log10(g[k + 1].init_mass) : std::log10(m);
-        double width = std::max((hi - lo) / 2, 1e-6);
-        logw[k] = like + std::log(imf_per_logm(m)) + std::log(width);
+        logw[k] = like + prior;
     }
 
     MassFit out;
@@ -292,6 +297,19 @@ MassFit Engine::fit_mass(double feh, double logTeff, double logL, double sig_log
     out.mass_hi = percentile(0.84);
     StarState s = locate(out.mass, fehs_[gi], logTeff, logL);
     out.age = s.age;
+    // age range: sort the segments by age and walk up their weights to the 16% and 84% marks
+    std::sort(ages.begin(), ages.end());
+    double amax = -INFINITY;
+    for (const auto& a : ages) amax = std::max(amax, a.second);
+    double atotal = 0;
+    for (const auto& a : ages) atotal += std::exp(a.second - amax);
+    double run = 0;
+    for (const auto& a : ages) {
+        double before = run;
+        run += std::exp(a.second - amax);
+        if (before < 0.16 * atotal && run >= 0.16 * atotal) out.age_lo = a.first;
+        if (before < 0.84 * atotal && run >= 0.84 * atotal) out.age_hi = a.first;
+    }
     out.phase = s.phase;
     return out;
 }

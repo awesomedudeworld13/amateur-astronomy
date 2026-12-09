@@ -162,3 +162,12 @@ def test_describe_pieces():
 def test_range_always_holds_the_value():
     from amateurastro.pipeline import _p
     assert _p(1.0, 1.1, 2.0)["lo"] == 1.0
+
+
+def test_main_sequence_age_is_a_range():
+    from amateurastro import star, summary
+    r = star(teff=5344, lum=0.52, mh=-0.52)          # Tau Ceti: published ages 5.8-10 Gyr
+    a = r["params"]["age_myr"]
+    assert a["lo"] < 5800 and a["hi"] > 9000
+    assert "somewhere between" in summary(r)
+    assert not any("Metals" in n for n in r["notes"])  # metals were given
