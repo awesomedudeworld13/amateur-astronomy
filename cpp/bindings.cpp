@@ -53,5 +53,5 @@ PYBIND11_MODULE(stellar_engine, m) {
         .def("locate", &Engine::locate, py::arg("mass"), py::arg("feh"), py::arg("logTeff"),
              py::arg("logL"))
         .def("fit_mass", &Engine::fit_mass, py::arg("feh"), py::arg("logTeff"), py::arg("logL"),
-             py::arg("sigma") = 0.05);
+             py::arg("sig_logT") = 0.005, py::arg("sig_logL") = 0.05);
 }

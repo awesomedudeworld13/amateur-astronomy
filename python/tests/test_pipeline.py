@@ -43,6 +43,21 @@ def test_disk_in_infrared_means_young():
     assert "Class II" in r["params"]["ir_slope"]["method"] and r["state"].phase == -1
 
 
+# Eclipsing-binary stars with dynamical masses (DEBCat, Southworth 2015): name, true mass, log Teff, log L
+DEBCAT = [("HS Aur", 0.900, 3.728, -0.13), ("V1094 Tau", 1.096, 3.767, 0.32), ("BW Aqr", 1.488, 3.799, 0.79),
+          ("TZ Men", 2.487, 4.017, 1.63), ("V760 Sco", 4.98, 4.228, 2.82), ("V578 Mon", 14.541, 4.477, 4.33)]
+
+
+def test_masses_match_eclipsing_binaries():
+    """Real truth, not labels: masses from Teff + L within ~15%, and the 16-84% range mostly holds the truth."""
+    hits = 0
+    for name, true, log_t, log_l in DEBCAT:
+        m = characterize({"teff": 10 ** log_t, "lum": 10 ** log_l})["params"]["mass"]
+        assert abs(m["value"] / true - 1) < 0.15, name
+        hits += m["lo"] <= true <= m["hi"]
+    assert hits >= 3  # ~68% expected
+
+
 def test_hot_star_gets_luminosity_and_mass():
     # Regulus-like B8 dwarf: 12300 K, G = 1.4, 24.3 pc -> L ~ 140-300 L_sun, mass ~ 3-4 M_sun
     p = characterize({"teff": 12300, "phot_g_mean_mag": 1.4, "distance_pc": 24.3})["params"]

@@ -114,6 +114,14 @@ def _slope(t, m):
     return float(np.polyfit(t, m, 1)[0]) if len(t) >= 2 and np.ptp(t) > 0 else np.nan
 
 
+def _at(x: pd.DataFrame, t: float) -> float:
+    """Magnitude at time t, interpolated between observations; NaN unless t lies between two."""
+    ts = x["mjd"].to_numpy()
+    if len(ts) < 2 or not (ts.min() <= t <= ts.max()):
+        return np.nan
+    return float(np.interp(t, ts, x["mag"].to_numpy()))
+
+
 def features(lc: pd.DataFrame, cut_days: float | None = None) -> dict:
     """Numbers describing a light curve (only data up to cut_days after first detection)."""
     lc = lc.dropna(subset=["mjd", "mag"]).sort_values("mjd")
@@ -139,7 +147,14 @@ def features(lc: pd.DataFrame, cut_days: float | None = None) -> dict:
         f[f"decline_rate_{b}"] = _slope(after["mjd"] - tp, after["mag"])  # mag/day after peak
         f[f"amplitude_{b}"] = x["mag"].max() - mp
         f[f"last_minus_peak_{b}"] = x["mag"].iloc[-1] - mp
+        # fading 15 and 30 days after peak (dm15 is the classic Ia yardstick; Ib/c fade faster, II plateau)
+        for d in (15, 30):
+            f[f"dm{d}_{b}"] = _at(x, tp + d) - mp
+        # days spent within 0.75 mag of peak (light-curve width: SLSNe are wide, Ib/c narrow)
+        near = x[x["mag"] <= mp + 0.75]["mjd"]
+        f[f"width_{b}"] = near.max() - near.min()
     if "g" in peaks and "r" in peaks:
+        f["g_r_15"] = _at(lc[lc["fid"] == 1], peaks["g"][0] + 15) - _at(lc[lc["fid"] == 2], peaks["g"][0] + 15)
         g, r = lc[lc["fid"] == 1], lc[lc["fid"] == 2]
         tg = peaks["g"][0]
         j = (r["mjd"] - tg).abs().idxmin()
@@ -151,9 +166,9 @@ def features(lc: pd.DataFrame, cut_days: float | None = None) -> dict:
     return f
 
 
-FEATURES = ["n_det", "span", "n_g", "n_r", "g_r_at_peak", "g_r_last"] + [
+FEATURES = ["n_det", "span", "n_g", "n_r", "g_r_at_peak", "g_r_last", "g_r_15"] + [
     f"{k}_{b}" for b in "gr" for k in ("peak", "rise_time", "rise_rate", "decline_rate", "amplitude",
-                                      "last_minus_peak")]
+                                      "last_minus_peak", "dm15", "dm30", "width")]
 
 
 def _matrix(rows) -> pd.DataFrame:

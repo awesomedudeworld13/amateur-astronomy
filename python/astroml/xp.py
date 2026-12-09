@@ -51,7 +51,8 @@ def apogee() -> pd.DataFrame:
     for c in LABELS:  # flagged abundances -> missing, so the network isn't taught bad values
         if f"f_{c}" in df:
             df.loc[df[f"f_{c}"] != 0, c] = np.nan
-    df = df.dropna(subset=["Teff", "logg", "[M/H]"])
+    # Teff + logg are enough: hot stars (> 7000 K) have no [M/H] from APOGEE, and the network skips missing labels
+    df = df.dropna(subset=["Teff", "logg"])
     df = df.sort_values("SNR", ascending=False).drop_duplicates("GaiaEDR3")
     out = pd.DataFrame({"source_id": df["GaiaEDR3"].astype("int64"), "phot_g_mean_mag": df["Gmag"],
                         "bp_rp": df["BPmag"] - df["RPmag"], "parallax": df["plx"]})
@@ -171,6 +172,28 @@ def fetch_bulk(n_files: int = 10):
         gz.unlink()  # ~2 GB each: only the APOGEE stars are kept
         n = _write_train(labels)
         print(f"  {len(keep)} APOGEE stars kept; {n} in the training file ({time.time() - t0:.0f}s)", flush=True)
+    print(f"{_write_train(labels)} stars with labels + spectra -> {TRAIN}")
+
+
+def fetch_rare(batch: int = BATCH):
+    """Add the star types the bulk files miss: cool (< 3800 K: M dwarfs), hot (> 7000 K) and metal-poor
+    ([M/H] < -1). They're spread thinly over the sky, so instead of whole bulk files (50 files = 67 GB for
+    ~2500 cool stars) fetch exactly these stars' spectra from DataLink, `batch` per request."""
+    batch = int(batch)
+    t0 = time.time()
+    labels = apogee()
+    labels.to_parquet(TRAIN.parent / "apogee_labels.parquet")
+    have = set(pd.read_parquet(TRAIN, columns=["source_id"])["source_id"]) if TRAIN.exists() else set()
+    rare = labels[(labels["teff"] < 3800) | (labels["teff"] > 7000) | (labels["mh"] < -1)]
+    ids = sorted(set(rare["source_id"]) - have)
+    print(f"{len(rare)} rare APOGEE stars, {len(ids)} not yet in training", flush=True)
+    BULK_PARTS.mkdir(parents=True, exist_ok=True)
+    for k in range(0, len(ids), batch):
+        out = BULK_PARTS / f"rare_{k // batch:03d}.parquet"
+        if out.exists():  # resumable
+            continue
+        xp_continuous(ids[k:k + batch]).to_parquet(out)
+        print(f"  batch {k // batch + 1}/{-(-len(ids) // batch)} done ({time.time() - t0:.0f}s)", flush=True)
     print(f"{_write_train(labels)} stars with labels + spectra -> {TRAIN}")
 
 
@@ -334,5 +357,5 @@ def apply():
 
 
 if __name__ == "__main__":
-    cmd = {"fetch_bulk": fetch_bulk, "train": train, "apply": apply}[sys.argv[1]]
+    cmd = {"fetch_bulk": fetch_bulk, "fetch_rare": fetch_rare, "train": train, "apply": apply}[sys.argv[1]]
     cmd(*sys.argv[2:])

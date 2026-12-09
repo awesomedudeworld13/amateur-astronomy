@@ -74,9 +74,10 @@ public:
 
     // Mass from HR position alone (no mass given). Bayesian: each grid mass is weighted by how
     // closely its track passes the point x how long a star spends there (only ages < 13.8 Gyr)
-    // x how common such stars are (Kroupa IMF). sigma is the observational scatter in the
-    // (10*logTeff, logL) space used throughout; 0.05 ~ 1% in Teff, 12% in L.
-    MassFit fit_mass(double feh, double logTeff, double logL, double sigma = 0.05) const;
+    // x how common such stars are (Kroupa IMF). sig_logT and sig_logL are the 1-sigma errors
+    // (in dex) of log10 Teff and log10 L; the defaults are 1.2% in Teff and 12% in L.
+    MassFit fit_mass(double feh, double logTeff, double logL,
+                     double sig_logT = 0.005, double sig_logL = 0.05) const;
 
 private:
     std::vector<std::vector<Track>> grids_;  // one vector of tracks (sorted by mass) per [Fe/H]

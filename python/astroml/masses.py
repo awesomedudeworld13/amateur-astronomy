@@ -104,8 +104,9 @@ def label(df: pd.DataFrame, X: pd.DataFrame) -> pd.DataFrame:
     print(f"fitting MIST tracks for {len(idx)} stars...", flush=True)
     teff, lum = df["teff"].to_numpy(), df["lum"].to_numpy()
     mh = df["mh"].fillna(0.0).to_numpy()
+    from astroml.pipeline import FIT_SIG_LOGL, FIT_SIG_LOGT  # calibrated on eclipsing binaries
     for n, i in enumerate(idx):
-        f = eng.fit_mass(float(mh[i]), math.log10(teff[i]), math.log10(lum[i]))
+        f = eng.fit_mass(float(mh[i]), math.log10(teff[i]), math.log10(lum[i]), FIT_SIG_LOGT, FIT_SIG_LOGL)
         if f.ok:
             track[i] = f.mass
         if n % 20000 == 0 and n:

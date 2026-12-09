@@ -82,9 +82,10 @@ struct Projection {
     double f;   // where along the segment the closest point is (0..1)
 };
 
-Projection project(const Point& a, const Point& b, double logTeff, double logL) {
-    double dx = kWT * (b.logTeff - a.logTeff), dy = b.logL - a.logL;
-    double px = kWT * (logTeff - a.logTeff), py = logL - a.logL;
+// wt: how many times more a step in logTeff counts than the same step in logL.
+Projection project(const Point& a, const Point& b, double logTeff, double logL, double wt = kWT) {
+    double dx = wt * (b.logTeff - a.logTeff), dy = b.logL - a.logL;
+    double px = wt * (logTeff - a.logTeff), py = logL - a.logL;
     double len2 = dx * dx + dy * dy;
     double f = len2 > 0 ? std::clamp((px * dx + py * dy) / len2, 0.0, 1.0) : 0.0;
     double ex = px - f * dx, ey = py - f * dy;
@@ -230,13 +231,17 @@ StarState Engine::locate(double mass, double feh, double logTeff, double logL) c
     return state_on_track(t, best_age);
 }
 
-MassFit Engine::fit_mass(double feh, double logTeff, double logL, double sigma) const {
+MassFit Engine::fit_mass(double feh, double logTeff, double logL, double sig_logT, double sig_logL) const {
     // note: uses the nearest [Fe/H] grid instead of blending two (grid step is 0.25-0.5 dex,
     // a small mass bias); blend the two posteriors if metal-poor stars need better masses.
     std::size_t gi = 0;
     for (std::size_t k = 1; k < fehs_.size(); ++k)
         if (std::fabs(fehs_[k] - feh) < std::fabs(fehs_[gi] - feh)) gi = k;
     const std::vector<Track>& g = grids_[gi];
+    // Distances are measured in logL units, with logTeff stretched by wt so that one sigma
+    // in Teff and one sigma in L count the same. Then d^2 / sigma^2 is the usual chi-squared.
+    const double wt = sig_logL / sig_logT;
+    const double sigma = sig_logL;
     const double two_s2 = 2 * sigma * sigma;
 
     // log posterior weight of each grid mass
@@ -248,7 +253,7 @@ MassFit Engine::fit_mass(double feh, double logTeff, double logL, double sigma) 
         for (std::size_t i = 0; i + 1 < p.size() && p[i].age < kUniverseAge; ++i) {
             double duration = std::min(p[i + 1].age, kUniverseAge) - p[i].age;
             if (duration <= 0) continue;
-            Projection pr = project(p[i], p[i + 1], logTeff, logL);
+            Projection pr = project(p[i], p[i + 1], logTeff, logL, wt);
             closest_d2 = std::min(closest_d2, pr.d2);
             like = logaddexp(like, -pr.d2 / two_s2 + std::log(duration));
         }
