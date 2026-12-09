@@ -57,7 +57,7 @@ print(m["value"], m["lo"], m["hi"])   # best guess, and the likely range
 
 `r["params"]` holds every estimate (`teff`, `lum`, `radius`, `mass`, `age_myr`, ...), and `r["notes"]` holds the plain-language notes.
 
-**Inputs you can give** (all optional):
+**Inputs you can give** (all optional; everyday names like `temperature=`, `luminosity=`, `distance=` and `metallicity=` work too, and a typo gets a "did you mean" hint):
 
 | Input | Meaning |
 |---|---|

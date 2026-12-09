@@ -301,6 +301,16 @@ DUST_FREE_PC = 100
 _GAIA_OBS = ("phot_g_mean_mag", "bp_rp", "parallax", "teff", "logg", "mh")
 
 
+# every input star()/characterize() understands
+INPUTS = ("teff", "logg", "mh", "lum", "mass", "phot_g_mean_mag", "bp_rp", "parallax", "distance_pc", "a_g",
+          "teff_err", "parallax_error", "phot_g_mean_mag_error", "young", "j_m", "ks_m",
+          "w1mpro", "w2mpro", "w3mpro", "w4mpro", "xp_coefficients")
+
+# everyday names accepted too: star(temperature=5772, luminosity=1)
+ALIASES = {"temperature": "teff", "luminosity": "lum", "distance": "distance_pc", "metallicity": "mh",
+           "feh": "mh", "gravity": "logg", "magnitude": "phot_g_mean_mag", "color": "bp_rp", "colour": "bp_rp"}
+
+
 def star(name: str | None = None, **known) -> dict:
     """The library's front door: predict what you can about a star from whatever you know.
 
@@ -308,6 +318,21 @@ def star(name: str | None = None, **known) -> dict:
     star(teff=5772, lum=1.0)               # just numbers (any characterize() key, see its docstring)
     star("Tau Ceti", mh=-0.5)              # your numbers override the catalogue's
     """
+    known = {ALIASES.get(k, k): v for k, v in known.items()}
+    unknown = [k for k in known if k not in INPUTS]
+    if unknown:  # a typo would otherwise be silently ignored
+        import difflib
+        hints = [f"{k!r} (did you mean {m[0]!r}?)" if (m := difflib.get_close_matches(k, INPUTS, 1)) else repr(k)
+                 for k in unknown]
+        raise TypeError(f"unknown input {', '.join(hints)}. Valid inputs: {', '.join(INPUTS)}")
+    for k, v in known.items():  # "5772" typed as text -> 5772.0
+        if k not in ("young", "xp_coefficients") and v is not None and not isinstance(v, (int, float)):
+            try:
+                known[k] = float(v)
+            except (TypeError, ValueError):
+                raise TypeError(f"{k} should be a number, got {v!r}") from None
+    if not name and not known:
+        raise TypeError('give a star name, e.g. star("Tau Ceti"), or numbers, e.g. star(teff=5772, lum=1.0)')
     obs = {}
     if name:
         from amateurastro import ingest

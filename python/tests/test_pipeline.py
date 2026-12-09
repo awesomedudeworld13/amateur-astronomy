@@ -101,3 +101,16 @@ def test_summary_is_readable_text():
     import amateurastro as amast
     text = amast.summary(amast.star(teff=5772, lum=1.0))
     assert "Mass: 0.95" in text and "Life stage: main sequence" in text
+
+
+def test_star_catches_beginner_mistakes():
+    import pytest
+    import amateurastro as amast
+    with pytest.raises(TypeError, match="did you mean 'teff'"):
+        amast.star(tef=5772)
+    with pytest.raises(TypeError, match="should be a number"):
+        amast.star(teff="abc")
+    with pytest.raises(TypeError, match="give a star name"):
+        amast.star()
+    r = amast.star(temperature="5772", luminosity=1)   # everyday names, number typed as text
+    assert r["params"]["teff"]["value"] == 5772.0
