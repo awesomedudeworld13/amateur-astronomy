@@ -105,7 +105,7 @@ def characterize(obs: dict) -> dict:
     notes = []
     for k in ("teff", "logg", "mh", "lum", "mass"):
         if obs.get(k) is not None:
-            p[k] = _p(obs[k], method="given")
+            p[k] = _p(obs[k], method=obs.get("source", "given"))
 
     if obs.get("xp_coefficients") is not None:  # spectrum -> temperature, gravity, composition
         from amateurastro import xp
@@ -245,6 +245,54 @@ def characterize(obs: dict) -> dict:
     return {"params": p, "state": state, "feh": feh, "notes": notes}
 
 
+PHASES = {-1: "pre-main sequence", 0: "main sequence", 2: "red giant branch",
+          3: "core helium burning", 4: "early AGB", 5: "thermally pulsing AGB",
+          6: "post-AGB", 9: "Wolf-Rayet", -99: "end of track"}
+
+# label and unit for each parameter, for summary()
+_LABELS = {"teff": ("Temperature", "K"), "lum": ("Luminosity", "x the Sun"), "radius": ("Radius", "x the Sun"),
+           "mass": ("Mass", "x the Sun"), "age_myr": ("Age", "million years"), "distance_pc": ("Distance", "parsecs"),
+           "logg": ("Surface gravity (log g)", ""), "mh": ("Metals [M/H]", "(0 = same as the Sun)"),
+           "ir_slope": ("Infrared slope", "")}
+
+
+# plain words for summary(); anything not listed is shown as is
+_METHODS = {"given": "your input", "parallax": "Gaia parallax", "Stefan-Boltzmann": "temperature + luminosity",
+            "G + distance + BC_G": "brightness + distance", "ml_photometry": "machine-learning model (brightness + color)",
+            "fit_mass (MIST tracks)": "stellar evolution models (MIST)", "xp_mlp": "Gaia spectrum model",
+            "Mann 2019 (M_Ks)": "infrared brightness (Mann et al. 2019)"}
+
+
+def _num(x: float) -> str:
+    return f"{x:,.0f}" if abs(x) >= 1000 else f"{x:.3g}"
+
+
+def _years(y: float) -> str:
+    for size, word in ((1e12, "trillion"), (1e9, "billion"), (1e6, "million"), (1e3, "thousand")):
+        if y >= size:
+            return f"{y / size:.3g} {word} years"
+    return f"{y:.0f} years"
+
+
+def summary(result: dict) -> str:
+    """star()/characterize() result -> readable text. Use: print(amast.summary(amast.star("Vega")))"""
+    lines = []
+    for k, v in result["params"].items():
+        label, unit = _LABELS.get(k, (k, ""))
+        text = f"{label}: {_num(v['value'])} {unit}".rstrip()
+        if v.get("lo") is not None and v.get("hi") is not None:
+            text += f", likely {_num(v['lo'])} to {_num(v['hi'])}"
+        lines.append(f"{text}  [from: {_METHODS.get(v['method'], v['method'])}]")
+    st = result.get("state")
+    if st is not None:
+        lines.append(f"Life stage: {PHASES.get(st.phase, st.phase)}, about {_years(st.age)} old")
+        if st.next_phase_in and st.next_phase_in > 0:
+            nxt = "the end of its life" if st.next_phase == -99 else PHASES.get(st.next_phase, st.next_phase)
+            lines.append(f"Next: {nxt} in about {_years(st.next_phase_in)}")
+    lines += [f"Note: {n}" for n in result.get("notes", [])]
+    return "\n".join(lines)
+
+
 # Within ~100 pc the Sun sits in a dust-poor bubble; Gaia's per-star dust estimate is noisier than the
 # real dimming there, so it's only used for farther stars.
 DUST_FREE_PC = 100
@@ -272,6 +320,7 @@ def star(name: str | None = None, **known) -> dict:
         row = ingest.gaia_by_id([int(gid)]).iloc[0]
         obs = {k: float(row[k]) for k in _GAIA_OBS if pd.notna(row.get(k))}
         obs["source_id"] = str(int(gid))
+        obs["source"] = "Gaia DR3"  # the method label for catalogue values (your own numbers say "given")
         try:
             ex = ingest.extras(int(gid))  # dust + 2MASS infrared
         except Exception:  # archive hiccup: go on without them rather than fail

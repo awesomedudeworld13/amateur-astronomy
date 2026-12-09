@@ -4,6 +4,6 @@
     amast.star("Proxima Cen")        # by name (needs internet)
     amast.star(teff=5772, lum=1.0)   # by numbers
 """
-from amateurastro.pipeline import characterize, star
+from amateurastro.pipeline import characterize, star, summary
 
-__all__ = ["star", "characterize"]
+__all__ = ["star", "characterize", "summary"]

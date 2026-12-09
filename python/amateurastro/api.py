@@ -14,9 +14,7 @@ from pydantic import BaseModel
 
 from amateurastro import db, ingest, mist, pipeline, risk, transients
 
-PHASES = {-1: "pre-main sequence", 0: "main sequence", 2: "red giant branch",
-          3: "core helium burning", 4: "early AGB", 5: "thermally pulsing AGB",
-          6: "post-AGB", 9: "Wolf-Rayet", -99: "end of track"}
+PHASES = pipeline.PHASES
 
 STAR_COLS = ("source_id, ra, dec, parallax, distance_pc, pmra, pmdec, radial_velocity, "
              "phot_g_mean_mag, bp_rp, teff, logg, mh, radius, lum, mass, age, evolstage")

@@ -95,3 +95,9 @@ def test_red_dwarf_mass_from_mann_relation():
     # Barnard's star: Ks 4.524, parallax 546.98 mas; measured mass 0.162 M_sun
     m = characterize({"ks_m": 4.524, "parallax": 546.98, "bp_rp": 2.83, "phot_g_mean_mag": 8.19})["params"]["mass"]
     assert m["method"].startswith("Mann") and m["lo"] < 0.162 < m["hi"]
+
+
+def test_summary_is_readable_text():
+    import amateurastro as amast
+    text = amast.summary(amast.star(teff=5772, lum=1.0))
+    assert "Mass: 0.95" in text and "Life stage: main sequence" in text

@@ -5,20 +5,87 @@ Give it whatever you know about a star (a name, or a few numbers) and it estimat
 ```python
 import amateurastro as amast
 
-amast.star("Proxima Cen")                  # by name, looked up in SIMBAD + Gaia DR3
-amast.star(teff=5772, lum=1.0)             # or just numbers (this one is the Sun)
-amast.star(bp_rp=1.636, j_m=9.098, parallax=7.85, young=True)   # a young star, BP Tau
+r = amast.star("Proxima Cen")      # look a star up by name
+print(amast.summary(r))
+```
+```
+Temperature: 2,829 K  [from: Gaia DR3]
+Surface gravity (log g): 5.14  [from: Gaia DR3]
+Metals [M/H]: -0.181 (0 = same as the Sun)  [from: Gaia DR3]
+Distance: 1.3 parsecs  [from: Gaia parallax]
+Mass: 0.12 x the Sun, likely 0.113 to 0.126  [from: machine-learning model (brightness + color)]
+Life stage: main sequence, about 5 billion years old
+Next: red giant branch in about 2.21 trillion years
+Note: No bolometric correction outside 3300-44900 K, so no luminosity.
+Note: Age unknown; assumed 5 Gyr (doesn't change the life stage of a star this light).
 ```
 
-Every value comes back with a 16-84% range and the method that produced it, plus plain notes like "Infrared excess (Class II): a young star with a dusty disk".
+## Getting started (step by step)
 
-## Install
+**1. Install it.** You need Python 3.11 or newer ([python.org](https://www.python.org/downloads/)). Then, in a terminal (PowerShell on Windows, Terminal on macOS):
+
+```
+pip install amateurastro
+```
+
+**2. Open Python.** Type `python` in the terminal and press Enter. You'll see a `>>>` prompt. (Or put the lines below in a file like `mystar.py` and run `python mystar.py`.)
+
+**3. Ask about a star by name:**
+
+```python
+import amateurastro as amast
+r = amast.star("Tau Ceti")
+print(amast.summary(r))
+```
+
+The first time, it downloads about 110 MB of star models into a folder called `.amateurastro` in your home folder. That happens once; after that it's quick. Looking a star up by name needs internet.
+
+**4. Or give it numbers you know.** Every input is optional; give whatever you have:
+
+```python
+r = amast.star(teff=5772, lum=1.0)               # temperature (K) and brightness (x the Sun): the Sun
+r = amast.star(phot_g_mean_mag=8.0, bp_rp=1.0, parallax=50.0)   # Gaia magnitude, color, parallax
+print(amast.summary(r))
+```
+
+**5. Use a single number in your own code.** Each result is a Python dictionary. For example, the mass:
+
+```python
+m = r["params"]["mass"]
+print(m["value"], m["lo"], m["hi"])   # best guess, and the likely range
+```
+
+`r["params"]` holds every estimate (`teff`, `lum`, `radius`, `mass`, `age_myr`, ...), and `r["notes"]` holds the plain-language notes.
+
+**Inputs you can give** (all optional):
+
+| Input | Meaning |
+|---|---|
+| `teff` | surface temperature in kelvin (the Sun: 5772) |
+| `lum` | luminosity, in units of the Sun's |
+| `mass` | mass, in units of the Sun's (if you already know it) |
+| `logg`, `mh` | surface gravity (log g) and metals [M/H] (0 = like the Sun) |
+| `phot_g_mean_mag`, `bp_rp` | Gaia G magnitude and BP-RP color |
+| `parallax` or `distance_pc` | parallax in milliarcseconds, or distance in parsecs |
+| `ks_m`, `j_m` | 2MASS infrared magnitudes (Ks gives very good masses for red dwarfs) |
+| `a_g` | dust dimming in magnitudes (looked up automatically for named stars beyond 100 pc) |
+| `young=True` | the star is known to be very young (in a star-forming region) |
+| `teff_err`, `parallax_error`, `phot_g_mean_mag_error` | your measurement errors, for the ranges |
+
+**If something goes wrong:**
+
+- *"SIMBAD doesn't know ..."*: try another name for the star (e.g. "HD 10700" for Tau Ceti), or give numbers instead.
+- *"no Gaia DR3 counterpart (too bright for Gaia?)"*: very bright stars like Vega and Betelgeuse aren't in Gaia. Look up their temperature and luminosity and pass those in.
+- *"Not enough data for a mass"*: it needs at least a temperature plus a luminosity (or a magnitude and a distance).
+- Network errors: the star archives are sometimes down. Wait a bit and try again.
+
+## Install from source
 
 ```
 pip install "git+https://github.com/awesomedudeworld13/amateur-astronomy"
 ```
 
-This compiles a small C++ engine, so you need a C++ compiler (Visual Studio Build Tools on Windows, Xcode tools on macOS, gcc on Linux). Optional extras: `[xp]` for the Gaia spectrum model (pulls in PyTorch), `[server]` for the REST API, `[transients]` for the live supernova classifier, or `[all]`.
+This compiles a small C++ engine, so you need a C++ compiler (Visual Studio Build Tools on Windows, Xcode tools on macOS, gcc on Linux). `pip install amateurastro` doesn't need one: it gets a ready-made version for Windows, macOS and Linux. Optional extras: `[xp]` for the Gaia spectrum model (pulls in PyTorch), `[server]` for the REST API, `[transients]` for the live supernova classifier, or `[all]`.
 
 The stellar tracks and trained models download on first use into `~/.amateurastro` (set `AMATEURASTRO_HOME` to put them somewhere else).
 
