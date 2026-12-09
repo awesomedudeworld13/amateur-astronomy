@@ -1,5 +1,6 @@
 # Builds wheels for Windows, macOS and Linux. Runs when started by hand (Actions tab) or when a
-# GitHub release is published; on a release it also uploads everything to PyPI.
+# version release (tag v*, e.g. v0.1.0) is published; on a release it also uploads everything to PyPI.
+# Data releases like data-v1 don't start with "v", so they are skipped.
 name: wheels
 
 on:
@@ -9,6 +10,7 @@ on:
 
 jobs:
   wheels:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     name: wheels on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -23,6 +25,7 @@ jobs:
           path: wheelhouse/*.whl
 
   sdist:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -34,7 +37,7 @@ jobs:
 
   publish:
     needs: [wheels, sdist]
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
