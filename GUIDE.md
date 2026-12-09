@@ -6,13 +6,14 @@ Everything you can call, what to give it, and what you get back. For installing,
 import amateurastro as amast
 ```
 
-The library has three functions:
+The library has four functions:
 
 | Function | What it does |
 |---|---|
 | [`amast.star()`](#amaststar) | Works out everything it can about a star, from a name or from numbers you give it. **Start here.** |
 | [`amast.summary()`](#amastsummary) | Turns a result into readable text. |
 | [`amast.characterize()`](#amastcharacterize) | Same as `star()`, but takes a dictionary and never goes online. |
+| [`amast.app()`](#amastapp) | Opens the desktop app: 3D star map, HR diagram, life simulation, supernova risk. |
 
 ---
 
@@ -68,6 +69,8 @@ Every input is optional, but you need enough of them to get anywhere (see [what 
 | `parallax_error` | | uncertainty in parallax | milliarcseconds |
 | `phot_g_mean_mag_error` | | uncertainty in G magnitude | magnitudes |
 | `xp_coefficients` | | a Gaia XP spectrum (110 numbers) | needs the `[xp]` extra |
+| `sp_type` | `spectral_type` | spectral type, e.g. from your own spectroscope | text: `"K3V"`, `"G2"`, `"M4.5"`; gives a temperature if you have none |
+| `ra`, `dec` | | position on the sky | degrees; gives the constellation |
 
 The three `_err`/`_error` inputs only widen the "likely" ranges. Leave them out if you don't know them.
 
@@ -75,10 +78,14 @@ The three `_err`/`_error` inputs only widen the "likely" ranges. Leave them out 
 
 | To get | Give at least |
 |---|---|
+| temperature | `teff`, or `sp_type` |
 | luminosity | `lum`, or `teff` + `magnitude` + (`distance` or `parallax`) |
 | radius | `teff` + luminosity |
 | mass | `mass`, or `teff` + luminosity, or `magnitude` + `color` + `parallax` (the machine-learning model), or `ks_m` + distance for a red dwarf |
-| life stage and future | a mass, plus `teff` + luminosity for the age (without them, a light star gets an assumed age of 5 billion years) |
+| age, life stage and future | a mass, plus `teff` + luminosity (without them, a light star gets an assumed age of 5 billion years) |
+| spectral type, color, lines to look for | `teff` (or `sp_type`) |
+| how to see it | `magnitude` |
+| constellation | `ra` + `dec` (looked up for named stars) |
 
 If it can't work something out, that answer is missing from the result, and a note says why.
 
@@ -106,18 +113,32 @@ text = amast.summary(r)
 Takes a result from `star()` or `characterize()` and returns it as plain text, one line per answer. Print it to see it:
 
 ```python
-print(amast.summary(amast.star(temperature=5772, luminosity=1.0)))
+print(amast.summary(amast.star(temperature=5772, luminosity=1.0, metallicity=0)))
 ```
 ```
 Temperature: 5,772 K  [from: your input]
+Metals [M/H]: 0 (0 = same as the Sun)  [from: your input]
 Luminosity: 1 x the Sun  [from: your input]
 Radius: 1 x the Sun  [from: temperature + luminosity]
 Mass: 0.953 x the Sun, likely 0.866 to 1.04  [from: stellar evolution models (MIST)]
-Life stage: main sequence, about 7.21 billion years old
+Age: somewhere between 1.95 and 10.7 billion years (best guess 7.21 billion years)  [from: stellar evolution models (MIST)]
+Life stage: main sequence
 Next: red giant branch in about 4.7 billion years
+Spectral type: G2V (main-sequence dwarf)  [from: temperature + gravity]
+Color: yellow (#fff1ea)
+Lines to look for:
+  - ionized calcium (Ca II) H and K at 396.8 and 393.4 nm, very strong
+  - the G band of the CH molecule at 430.8 nm
+  - sodium D lines (Na I) at 589.0 and 589.6 nm
+  - the magnesium b triplet (Mg I) at 516.7-518.4 nm
+  - many neutral iron lines (Fe I), e.g. 527.0 nm
+  - hydrogen Balmer lines, weak (H-beta 486.1, H-alpha 656.3 nm)
 ```
 
+(The real Sun is 4.6 billion years old and has exactly 1 solar mass: both inside the ranges.)
+
 - **"likely X to Y"** is the range the true value probably falls in (about a 2-in-3 chance).
+- **Ages of main-sequence stars** are shown as "somewhere between X and Y", because a star like the Sun barely changes for billions of years, so its temperature and brightness can't pin its age down. Stars in a fast-changing stage (newborn stars, giants) get tighter ranges.
 - **[from: ...]** says how each number was found (see [where answers come from](#where-answers-come-from)).
 - **Note:** lines explain anything assumed, skipped or unusual.
 
@@ -139,6 +160,23 @@ results = [amast.characterize(row.dropna().to_dict()) for _, row in table.iterro
 
 ---
 
+## `amast.app()`
+
+```python
+amast.app()
+```
+
+Opens the desktop app: an HR diagram (temperature against luminosity, where each kind of star has its place), a 3D map of nearby stars, a life simulation you can play forward, the stars most likely to go supernova next, and live transients (new explosions spotted in the sky).
+
+- **It needs Java 25 or newer**, free from [adoptium.net](https://adoptium.net) (choose "Temurin 25"). After installing, open a new terminal. If Java is missing, `amast.app()` says so.
+- The first time, it downloads the app (~10 MB).
+- It starts the small local server the app talks to, inside your Python session. Close the app window to get your Python prompt back.
+- `amast.app(port=8001)` if something else is already using port 8000.
+- The console may print `Unsupported JavaFX configuration`: that's harmless.
+- The live-transients tab also needs `pip install "amateurastro[transients]"`.
+
+---
+
 ## The result
 
 `star()` and `characterize()` both return a Python dictionary:
@@ -149,6 +187,7 @@ results = [amast.characterize(row.dropna().to_dict()) for _, row in table.iterro
 | `r["state"]` | the star's life stage and future (below), or `None` if there wasn't enough to go on |
 | `r["feh"]` | the metal content the evolution models used (0 = like the Sun) |
 | `r["notes"]` | a list of plain-language notes |
+| `r["looks"]` | what the star looks like: spectral type, color, lines, how to see it (below) |
 | `r["inputs"]` | what was used as input (`star()` only), including what it looked up |
 
 ### `r["params"]`
@@ -171,7 +210,7 @@ The possible answers:
 | `lum` | luminosity | times the Sun's |
 | `radius` | radius | times the Sun's |
 | `mass` | mass | times the Sun's |
-| `age_myr` | age (young stars only) | millions of years |
+| `age_myr` | age, with its likely range | millions of years |
 | `distance_pc` | distance | parsecs |
 | `logg` | surface gravity | log g |
 | `mh` | metals [M/H] | 0 = like the Sun |
@@ -222,6 +261,27 @@ print(10 ** s.logL, "times the Sun's luminosity")
 | 9 | Wolf-Rayet | a very massive star stripped down to a hot core |
 | -99 | end of track | the models stop here |
 
+### `r["looks"]`
+
+What you'd see through a telescope or a spectroscope. Each entry is only there when the inputs allow it:
+
+| Key | What it is | Example |
+|---|---|---|
+| `spectral_type` | type estimated from temperature (+ luminosity class from gravity) | `"G2V"` |
+| `type_words` | the luminosity class in words | `"main-sequence dwarf"`, `"giant"`, `"supergiant"` |
+| `catalog_type` | the type astronomers measured from its spectrum (named stars, from SIMBAD), or the one you gave | `"M7.5e"` |
+| `color`, `color_hex` | its color in words, and as a screen color | `"orange"`, `"#ffe4c9"` |
+| `lines` | the strongest absorption lines for its type, with wavelengths in nanometres | list of text |
+| `emission` | reasons to expect bright emission lines (young star, flare star, Be star, an "e" in its type ...) | list of text |
+| `elements` | elements Gaia measured from absorption lines in its spectrum (named stars of magnitude ~8-13): `{"Ca": {"value": 0.03, "lines": 6}, ...}`. `value` is [X/Fe]: 0 means the same ratio to iron as the Sun; for `"Fe"` it's [Fe/M] | dict |
+| `v_mag` | brightness on star charts (V magnitude) | `5.4` |
+| `see_with` | what you need to see it | `"binoculars"` |
+| `constellation` | where it is | `"Pegasus"` |
+
+**Spectral types in one line:** the letter is the temperature, hottest to coolest O B A F G K M; the number splits each letter into ten steps (G0 to G9); the Roman numeral is the size: V dwarf (main sequence), IV subgiant, III giant, II bright giant, I supergiant. A lowercase "e" means emission lines were seen.
+
+**Tip for spectroscope users:** every spectrum taken from the ground also shows oxygen bands from Earth's own air at 687 and 759 nm. They're not from the star.
+
 ### Where answers come from
 
 The `[from: ...]` part of `summary()`, and `method` in `r["params"]`:
@@ -239,6 +299,7 @@ The `[from: ...]` part of `summary()`, and `method` in `r["params"]`:
 | `xp_mlp` | Gaia spectrum model | from a Gaia XP spectrum |
 | `pre-main-sequence tracks` | pre-main-sequence tracks | young-star models |
 | `BP-RP (young K/M star)` | BP-RP (young K/M star) | temperature of a young star from its color |
+| `spectral type (Mamajek)` | spectral type | temperature from the spectral type you gave |
 
 ---
 
@@ -273,5 +334,6 @@ pd.DataFrame(r["params"]).T          # one row per answer: value, lo, hi, method
 
 - **First use downloads about 90 MB** (star tracks and models) into `~/.amateurastro`. Set the `AMATEURASTRO_HOME` environment variable to put them somewhere else. If a download gets cut off, the next run picks up what's missing.
 - **Very bright stars** (Vega, Betelgeuse, Sirius ...) aren't in Gaia, so `star("Vega")` can't find measurements. Look up their temperature and luminosity and pass those in.
-- **Ages of ordinary main-sequence stars are rough.** A star barely moves on the temperature-luminosity chart for most of its life. Red dwarfs can't be dated this way at all, so they get an assumed 5 billion years.
+- **Ages of ordinary main-sequence stars are rough**, so they come as a range. A star barely moves on the temperature-luminosity chart for most of its life. Red dwarfs can't be dated this way at all, so they get an assumed 5 billion years.
+- **Give the metallicity (`mh=`) if you know it.** Without it, the Sun's is assumed. Metal-poor stars are hotter and brighter for their mass, so this can shift the mass by 10% and the age a lot: Vega comes out 371 million years old with the Sun's metals, and 627 million (published: 450-700) with its real [M/H] of -0.5.
 - **Odd input combinations give odd stars.** For example, `teff=3000, magnitude=10, distance=80` works out to a star 2 times the Sun's luminosity at 3000 K. No ordinary red dwarf is that bright, so the result is a very young star that's still contracting. Real red dwarfs at 80 pc are around magnitude 17-19.

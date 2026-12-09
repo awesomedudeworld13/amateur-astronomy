@@ -68,6 +68,12 @@ else:
     print(r["notes"])
 ```
 
+**6. Open the desktop app** (needs Java 25+, free from [adoptium.net](https://adoptium.net)):
+
+```python
+amast.app()
+```
+
 **Inputs you can give** (all optional; everyday names like `temperature=`, `luminosity=`, `distance=` and `metallicity=` work too, and a typo gets a "did you mean" hint):
 
 | Input | Meaning |
@@ -129,13 +135,23 @@ Known gaps: no dust correction for distant stars, no luminosity without a distan
 
 ## Desktop app and API
 
-There is also a JavaFX desktop app (`java/`) with an HR diagram, a 3D map of nearby stars, life-simulation playback, a supernova-risk tab and a live-transients tab. It talks to a local REST API:
+There is also a desktop app with an HR diagram, a 3D map of nearby stars, life-simulation playback, a supernova-risk tab and a live-transients tab. **Open it from Python:**
 
+```python
+import amateurastro as amast
+amast.app()
 ```
-pip install -e ".[all]"
-python -m amateurastro.api          # http://127.0.0.1:8000, docs at /docs
-cd java; ./gradlew run              # in another terminal
-```
+
+The first time, this downloads the app (~10 MB). It also starts the local server the app talks to, inside your Python session, then opens the window. Close the window to get your Python prompt back.
+
+- **It needs Java 25 or newer**, free from [adoptium.net](https://adoptium.net) (choose "Temurin 25"). After installing, open a new terminal so Python can find it. Without it, `amast.app()` tells you what's missing.
+- The console may say `Unsupported JavaFX configuration`. That's harmless.
+- The live-transients tab also needs `pip install "amateurastro[transients]"`.
+- If something else is using port 8000, use `amast.app(port=8001)`.
+
+**From a source checkout** (to work on the app itself): run `python -m amateurastro.api` in one terminal (the server, docs at http://127.0.0.1:8000/docs) and `cd java; ./gradlew run` in another.
+
+The server is a REST API you can also use directly:
 
 | Endpoint | What |
 |---|---|
@@ -156,6 +172,7 @@ All optional:
 - spectrum: `xp_coefficients` (Gaia XP, 55 BP + 55 RP)
 - errors: `teff_err`, `parallax_error`, `phot_g_mean_mag_error`
 - young stars: `young`, `j_m` (2MASS J), `ks_m`, `w1mpro`..`w4mpro`
+- spectral type and position: `sp_type` (e.g. "K3V", from your own spectroscope), `ra`, `dec` (degrees)
 
 ## Development
 

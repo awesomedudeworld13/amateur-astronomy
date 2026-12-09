@@ -23,7 +23,7 @@ DB_PATH = ROOT / "data" / "astro.db"
 ASSETS_URL = "https://github.com/awesomedudeworld13/amateur-astronomy/releases/download/data-v1/"
 
 
-def asset(p: Path) -> Path:
+def asset(p: Path, url: str | None = None) -> Path:
     """A model/track file (e.g. ROOT / "models" / "mass_mid.txt"), downloaded on first use."""
     import time, urllib.request
     if not p.exists():
@@ -32,7 +32,7 @@ def asset(p: Path) -> Path:
         tmp = p.with_name(p.name + ".part")
         for attempt in range(4):  # home connections drop mid-download: try again
             try:
-                urllib.request.urlretrieve(ASSETS_URL + p.name, tmp)
+                urllib.request.urlretrieve((url or ASSETS_URL) + p.name, tmp)
                 break
             except OSError:
                 if attempt == 3:

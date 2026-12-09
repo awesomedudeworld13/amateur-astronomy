@@ -474,7 +474,7 @@ public final class MainApp extends Application {
     private void showError(Throwable err) {
         Throwable e = err instanceof CompletionException && err.getCause() != null ? err.getCause() : err;
         if (e instanceof ConnectException || e.getCause() instanceof ConnectException)
-            status.setText("Can't reach the API at 127.0.0.1:8000. Start it: VS Code > Terminal > Run Task > run API");
+            status.setText("Can't reach the local server. Open the app from Python instead: import amateurastro as amast; amast.app()");
         else
             status.setText("Error: " + e.getMessage());
     }

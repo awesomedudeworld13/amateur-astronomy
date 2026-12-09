@@ -7,10 +7,12 @@ repositories {
 }
 
 def javafx = '27.0.1'
+// JavaFX ships different native graphics code per platform: win, mac (Intel), mac-aarch64 (Apple Silicon), linux.
+// Pick one with -Pfx=..., e.g. ./gradlew fatJar -Pfx=linux
+def fx = findProperty('fx') ?: 'win'
 
 dependencies {
-    // note: Windows JavaFX natives only ('win'); add 'mac'/'linux' classifiers if this ever runs elsewhere.
-    ['base', 'graphics', 'controls'].each { implementation "org.openjfx:javafx-$it:$javafx:win" }
+    ['base', 'graphics', 'controls'].each { implementation "org.openjfx:javafx-$it:$javafx:$fx" }
     implementation 'com.google.code.gson:gson:2.15.0'
 
     testImplementation platform('org.junit:junit-bom:6.1.3')
@@ -31,4 +33,14 @@ application {
 test {
     useJUnitPlatform()
     jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+
+// One self-contained jar (the app + JavaFX + Gson) for one platform: what `amast.app()` downloads and runs.
+tasks.register('fatJar', Jar) {
+    archiveFileName = "amateurastro-app-${fx}.jar"
+    manifest { attributes 'Main-Class': application.mainClass, 'Enable-Native-Access': 'ALL-UNNAMED' }
+    from sourceSets.main.output
+    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'module-info.class'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }

@@ -413,7 +413,12 @@ def star(name: str | None = None, **known) -> dict:
         gid = hit["gaia_dr3_id"].iloc[0]
         if pd.isna(gid):
             raise ValueError(f"{name!r} has no Gaia DR3 counterpart (too bright for Gaia?); pass its numbers instead")
-        row = ingest.gaia_by_id([int(gid)]).iloc[0]
+        try:
+            row = ingest.gaia_by_id([int(gid)]).iloc[0]
+        except Exception as e:  # ESA's archive is down or flaky (its error can be a whole web page)
+            why = "down for maintenance" if "maintenance" in str(e).lower() else f"{type(e).__name__}: {str(e)[:100]}"
+            raise RuntimeError(f"The Gaia archive isn't answering right now ({why}). Try again later, or give the "
+                               "star's numbers instead.") from None
         obs = {k: float(row[k]) for k in _GAIA_OBS if pd.notna(row.get(k))}
         obs.update({k: float(row[k]) for k in ("ra", "dec") if pd.notna(row.get(k))})
         for k in ("sp_type", "otype"):  # SIMBAD's measured spectral type and object type
