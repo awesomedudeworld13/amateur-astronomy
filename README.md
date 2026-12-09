@@ -21,6 +21,8 @@ Next: red giant branch in about 2.21 trillion years
 Note: Age unknown; assumed 5 Gyr (doesn't change the life stage of a star this light).
 ```
 
+Every function, input and output is explained in the **[function guide](https://github.com/awesomedudeworld13/amateur-astronomy/blob/main/GUIDE.md)**.
+
 ## Getting started (step by step)
 
 **1. Install it.** You need Python 3.11 or newer ([python.org](https://www.python.org/downloads/)). Then, in a terminal (PowerShell on Windows, Terminal on macOS):

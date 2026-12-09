@@ -334,7 +334,7 @@ def star(name: str | None = None, **known) -> dict:
     unknown = [k for k in known if k not in INPUTS]
     if unknown:  # a typo would otherwise be silently ignored
         import difflib
-        hints = [f"{k!r} (did you mean {m[0]!r}?)" if (m := difflib.get_close_matches(k, INPUTS, 1)) else repr(k)
+        hints = [f"{k!r} (did you mean {m[0]!r}?)" if (m := difflib.get_close_matches(k, INPUTS + tuple(ALIASES), 1)) else repr(k)
                  for k in unknown]
         raise TypeError(f"unknown input {', '.join(hints)}. Valid inputs: {', '.join(INPUTS)}")
     for k, v in known.items():  # "5772" typed as text -> 5772.0

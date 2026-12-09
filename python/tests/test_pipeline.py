@@ -126,3 +126,10 @@ def test_red_dwarf_luminosity_from_brightness():
     from amateurastro.pipeline import luminosity
     assert abs(luminosity(8.195, 1.83, 3228) / 0.00346 - 1) < 0.15        # Barnard's star (Mann 2015), below 3300 K
     assert abs(luminosity(9.29, 10, 3560) / 10 ** -1.54 - 1) < 0.15      # an M2 dwarf (Mamajek), 3300-4000 K
+
+
+def test_typo_of_everyday_name_gets_a_hint():
+    import pytest
+    from amateurastro import star
+    with pytest.raises(TypeError, match="did you mean 'temperature'"):
+        star(temprature=5000)

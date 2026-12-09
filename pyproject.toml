@@ -32,6 +32,7 @@ dev = ["amateurastro[all]", "pytest", "httpx"]
 
 [project.urls]
 Homepage = "https://github.com/awesomedudeworld13/amateur-astronomy"
+Documentation = "https://github.com/awesomedudeworld13/amateur-astronomy/blob/main/GUIDE.md"
 
 [tool.scikit-build]
 cmake.source-dir = "cpp"
