@@ -16,7 +16,6 @@ import urllib.request
 
 from amateurastro import db
 
-APP_URL = "https://github.com/awesomedudeworld13/amateur-astronomy/releases/download/app-v1/"
 JAVA_NEEDED = 25
 
 
@@ -43,17 +42,19 @@ def _java() -> str:
 
 
 def _up(port: int) -> bool:
+    """Is amateurastro's server answering on this port? (Not just any program: /health must say so.)"""
+    import json
     try:
-        urllib.request.urlopen(f"http://127.0.0.1:{port}/docs", timeout=1)
-        return True
-    except OSError:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
+            return json.load(r).get("ok") is True
+    except (OSError, ValueError):
         return False
 
 
 def app(port: int = 8000) -> None:
     """Open the desktop app and wait until its window is closed."""
     java = _java()
-    jar = db.asset(db.ROOT / "app" / f"amateurastro-app-{_platform()}.jar", APP_URL)
+    jar = db.asset(db.ROOT / "app" / f"amateurastro-app-{_platform()}.jar")
     server = None
     if not _up(port):  # already running (e.g. started by hand)? then just use it
         import uvicorn

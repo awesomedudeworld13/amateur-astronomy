@@ -112,9 +112,10 @@ def characterize(obs: dict) -> dict:
     then gives Teff and L from BP-RP + J."""
     p: dict[str, dict] = {}
     notes = []
+    sources = obs.get("sources") or {}  # which values came from a catalogue; the rest are yours ("given")
     for k in ("teff", "logg", "mh", "lum", "mass"):
         if obs.get(k) is not None:
-            p[k] = _p(obs[k], method=obs.get("source", "given"))
+            p[k] = _p(obs[k], method=sources.get(k, "given"))
 
     if obs.get("xp_coefficients") is not None:  # spectrum -> temperature, gravity, composition
         from amateurastro import xp
@@ -426,7 +427,7 @@ def star(name: str | None = None, **known) -> dict:
                 obs[k] = str(hit[k].iloc[0]).strip()
         obs["sp_type_from"] = "SIMBAD"
         obs["source_id"] = str(int(gid))
-        obs["source"] = "Gaia DR3"  # the method label for catalogue values (your own numbers say "given")
+        obs["sources"] = {k: "Gaia DR3" for k in _GAIA_OBS if k in obs}  # labels; your own numbers say "given"
         try:
             ex = ingest.extras(int(gid))  # dust + 2MASS infrared
         except Exception:  # archive hiccup: go on without them rather than fail
@@ -436,6 +437,8 @@ def star(name: str | None = None, **known) -> dict:
         obs.update(ex)
     if "sp_type" in known:
         obs.pop("sp_type_from", None)  # the type is yours now, not SIMBAD's
+    for k in known:  # a value you give replaces the catalogue's, and is labelled as yours
+        obs.get("sources", {}).pop(k, None)
     obs.update(known)
     r = characterize(obs)
     r["inputs"] = obs

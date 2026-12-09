@@ -5,6 +5,13 @@
     amast.star(teff=5772, lum=1.0)   # by numbers
     amast.app()                      # open the desktop app (needs Java 25+)
 """
+from importlib.metadata import PackageNotFoundError, version
+
+try:
+    __version__ = version("amateurastro")
+except PackageNotFoundError:  # running from a source folder that was never installed
+    __version__ = "0+unknown"
+
 from amateurastro.app import app
 from amateurastro.pipeline import characterize, star, summary
 

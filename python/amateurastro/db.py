@@ -7,39 +7,87 @@ import numpy as np
 import pandas as pd
 
 # One home for data and models, in a source checkout or after a pip install.
-def _home() -> Path:
-    """Where data/ and models/ live: $AMATEURASTRO_HOME if set, else the source checkout (repo root)
-    when running from it, else ~/.amateurastro (a pip install)."""
+def _home() -> tuple[Path, bool]:
+    """(where data/ and models/ live, is it a source checkout): $AMATEURASTRO_HOME if set, else the repo
+    root when running from a checkout, else ~/.amateurastro (a pip install)."""
     if os.environ.get("AMATEURASTRO_HOME"):
-        return Path(os.environ["AMATEURASTRO_HOME"])
+        return Path(os.environ["AMATEURASTRO_HOME"]), False
     repo = Path(__file__).resolve().parents[2]
-    return repo if (repo / "data").exists() else Path.home() / ".amateurastro"
+    if (repo / "pyproject.toml").exists() and (repo / "data").exists():
+        return repo, True
+    return Path.home() / ".amateurastro", False
 
 
-ROOT = _home()
+ROOT, IN_CHECKOUT = _home()
 DB_PATH = ROOT / "data" / "astro.db"
 
-# Trained models and shrunk MIST tracks, published as GitHub release files (same file names).
-ASSETS_URL = "https://github.com/awesomedudeworld13/amateur-astronomy/releases/download/data-v1/"
+RELEASES = "https://github.com/awesomedudeworld13/amateur-astronomy/releases/download/"
+
+# Every file amateurastro downloads: name -> (GitHub release, SHA-256 checksum). A copy whose checksum doesn't
+# match is outdated (a newer release changed the entry here) and gets downloaded again; a download that
+# doesn't match is refused, so a tampered or corrupted file is never used. To publish a new version of a
+# file: upload it to a new release and change its entry.
+ASSETS = {
+    "feh_m1.00.txt": ("data-v1", "0821f88b99317e65ec9063895cf347effe021516a88f2a24cbe223d7e10598f4"),
+    "feh_m0.50.txt": ("data-v1", "6f1730d981b05ccb5230eee42a770ebcb6fff8da48d17603aada8a0ebdd84cc2"),
+    "feh_m0.25.txt": ("data-v1", "879deda396b3f8f5a5f045f2da88798f3e321311ef2f8ce05d4e2d957e68e852"),
+    "feh_p0.00.txt": ("data-v1", "3fd557ff67ba4a19135810eb0556b55f8eab040ab310fb7910049c968315294e"),
+    "feh_p0.25.txt": ("data-v1", "ddaef487ed73b1042e31432bfaa15d54a3003af71aace6e4ef9d9733dfd7139e"),
+    "feh_p0.50.txt": ("data-v1", "25c985e4700e16bc83bfcf4cc14a6f94680dbdc22163fb2631a93a7eb8ddeb15"),
+    "mass_hi.txt": ("data-v1", "2eeb2b32bfd38d6c5dfbf4222cc1c4186e9129be6fa8f73bd4eb9b83b33d72bd"),
+    "mass_lo.txt": ("data-v1", "cc5465e996dd97ceb95945ca98b0d980f0c096d9cf3e878daa61594aa2843141"),
+    "mass_mid.txt": ("data-v1", "d62026ea210d8634079c3b545aa16125637702f57e8c338b77a5289edc0c8b8e"),
+    "mass_support.npy": ("data-v1", "7790b64cb73eec4c929add9a5bcecdddcb931b523250148dd716a19074183772"),
+    "transients_lgbm.txt": ("data-v1", "2da33351df0f4fc21f8080826abdeea35e67e8d8345cba10c1aaa6bbdca3b6c9"),
+    "xp_mlp.pt": ("data-v1", "bd6843c0f6ac2d0da0a923cf996109831ae7bdbd91d0fe75a51ec448229dbc19"),
+    "amateurastro-app-win.jar": ("app-v1", "4c41b26225dd436e1cf66d57e6ae79176e9833937e30bad9d9a22f821522e8bc"),
+    "amateurastro-app-mac.jar": ("app-v1", "6fd1a733b8004a4f2ab7e00d6a833bd017d13bd62facc72225bbddd8999b3d53"),
+    "amateurastro-app-mac-aarch64.jar": ("app-v1", "3e767c37e2d8c8d94f723bcd62a4b0d6f123c0cc66730842956c6784049e4929"),
+    "amateurastro-app-linux.jar": ("app-v1", "95be23bedb32213f590c385627004107a05b480c7ec00400cee491fd0bb550c4"),
+}
+_checked: set[Path] = set()  # files already verified in this session (hashing 90 MB once is enough)
 
 
-def asset(p: Path, url: str | None = None) -> Path:
-    """A model/track file (e.g. ROOT / "models" / "mass_mid.txt"), downloaded on first use."""
+def sha256(p: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def asset(p: Path) -> Path:
+    """A downloadable file (e.g. ROOT / "models" / "mass_mid.txt"): fetched on first use, re-fetched when this
+    version of amateurastro expects a different one, and refused if its checksum doesn't match.
+    In a source checkout, files you made yourself (retrained models) are left alone."""
     import time, urllib.request
-    if not p.exists():
-        p.parent.mkdir(parents=True, exist_ok=True)
-        print(f"First use: downloading {p.name} ...", flush=True)
-        tmp = p.with_name(p.name + ".part")
-        for attempt in range(4):  # home connections drop mid-download: try again
-            try:
-                urllib.request.urlretrieve((url or ASSETS_URL) + p.name, tmp)
-                break
-            except OSError:
-                if attempt == 3:
-                    raise
-                print("  connection dropped, retrying ...", flush=True)
-                time.sleep(5 * (attempt + 1))
-        tmp.replace(p)  # only a complete file gets the real name
+    if p.name not in ASSETS:  # not a release file: fine if it's yours (e.g. a model you trained), never downloaded
+        if p.exists():
+            return p
+        raise KeyError(f"{p.name} is not one of amateurastro's downloadable files")
+    release, digest = ASSETS[p.name]
+    if p.exists() and (p in _checked or IN_CHECKOUT or sha256(p) == digest):
+        _checked.add(p)
+        return p
+    p.parent.mkdir(parents=True, exist_ok=True)
+    print(f"{'Updating' if p.exists() else 'First use: downloading'} {p.name} ...", flush=True)
+    tmp = p.with_name(p.name + ".part")
+    for attempt in range(4):  # home connections drop mid-download: try again
+        try:
+            urllib.request.urlretrieve(RELEASES + release + "/" + p.name, tmp)
+            break
+        except OSError:
+            if attempt == 3:
+                raise
+            print("  connection dropped, retrying ...", flush=True)
+            time.sleep(5 * (attempt + 1))
+    if sha256(tmp) != digest:
+        tmp.unlink()
+        raise RuntimeError(f"{p.name} downloaded, but its checksum is wrong (corrupted or tampered with), so it "
+                           "wasn't used. Try again; if it keeps happening, please report it.")
+    tmp.replace(p)  # only a complete, verified file gets the real name
+    _checked.add(p)
     return p
 
 SCHEMA = """

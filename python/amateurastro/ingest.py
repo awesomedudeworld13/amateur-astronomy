@@ -6,9 +6,13 @@
     python -m amateurastro.ingest simbad "Proxima Cen" "Vega"
 """
 import argparse
+import logging
 import time
 
 import pandas as pd
+
+# astroquery logs every query at INFO ("Query finished.", "Login to gaia TAP server"): keep users' output clean
+logging.getLogger("astroquery").setLevel(logging.WARNING)
 
 from amateurastro import db
 
@@ -55,7 +59,6 @@ def gaia():
             for attempt in range(4):  # ESA's login server often drops the connection; it's not the password
                 try:
                     Gaia.login(user=user, password=password)
-                    print("logged in to the Gaia archive", flush=True)
                     break
                 except Exception as e:  # still failing after retries: anonymous access works too
                     if attempt == 3:

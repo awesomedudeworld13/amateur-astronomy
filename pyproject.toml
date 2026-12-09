@@ -21,7 +21,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: C++",
 ]
-dependencies = ["numpy", "pandas>=2.2", "scipy", "astroquery>=0.4.12", "requests", "pyarrow", "lightgbm",
+dependencies = ["numpy", "pandas>=2.2", "scipy", "astropy>=6", "astroquery>=0.4.12", "requests", "pyarrow", "lightgbm",
                 "fastapi>=0.115", "uvicorn>=0.30"]   # the local server behind amast.app()
 
 [project.optional-dependencies]

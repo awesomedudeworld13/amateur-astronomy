@@ -12,7 +12,9 @@ APOGEE DR17: a high-resolution infrared spectrograph that measured Teff, logg an
 ~20 elements for ~650k stars. It is the teacher: the network learns to read APOGEE's answers off
 Gaia's much blurrier spectra, so it can then do it for the ~220 million stars APOGEE never observed.
 """
+import contextlib
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -80,8 +82,11 @@ def xp_continuous(ids) -> pd.DataFrame:
     tries = 10  # DataLink can be down for hours: back off up to 10 min
     for attempt in range(tries):
         try:
-            res = Gaia.load_data(ids=[int(i) for i in ids], retrieval_type="XP_CONTINUOUS",
-                                 data_structure="DATAMODEL_GAIA", data_release="Gaia DR3", format="csv")
+            # astroquery unpacks into temp_<date>/ under the current folder and leaves it behind if the
+            # download fails: run it inside a throwaway folder instead
+            with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+                res = Gaia.load_data(ids=[int(i) for i in ids], retrieval_type="XP_CONTINUOUS",
+                                     data_structure="DATAMODEL_GAIA", data_release="Gaia DR3", format="csv")
             break
         except Exception as e:
             if attempt == tries - 1:
