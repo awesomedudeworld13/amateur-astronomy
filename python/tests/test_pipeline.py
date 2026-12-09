@@ -114,3 +114,9 @@ def test_star_catches_beginner_mistakes():
         amast.star()
     r = amast.star(temperature="5772", luminosity=1)   # everyday names, number typed as text
     assert r["params"]["teff"]["value"] == 5772.0
+
+
+def test_no_star_is_older_than_the_universe():
+    r = characterize({"teff": 3050, "lum": 0.0017})  # red dwarf: its HR position can't date it
+    assert r["state"].age <= 13.8e9
+    assert any("Age unknown" in n for n in r["notes"])

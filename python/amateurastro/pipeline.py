@@ -220,6 +220,8 @@ def characterize(obs: dict) -> dict:
         try:
             if age is None and "teff" in p and "lum" in p:
                 age = eng.locate(mass, feh, math.log10(p["teff"]["value"]), math.log10(p["lum"]["value"])).age
+            if age is not None and age > AGE_UNIVERSE:  # red dwarfs sit still on the HR diagram for
+                age = None                               # trillions of years: the fit can't date them
             if age is None and mass < 0.9:
                 age = 5e9
                 notes.append("Age unknown; assumed 5 Gyr (doesn't change the life stage of a star this light).")
@@ -296,6 +298,7 @@ def summary(result: dict) -> str:
 # Within ~100 pc the Sun sits in a dust-poor bubble; Gaia's per-star dust estimate is noisier than the
 # real dimming there, so it's only used for farther stars.
 DUST_FREE_PC = 100
+AGE_UNIVERSE = 13.8e9  # yr: no star is older
 
 # Gaia columns that are measurements (not Gaia's own model outputs like FLAME mass), passed to characterize()
 _GAIA_OBS = ("phot_g_mean_mag", "bp_rp", "parallax", "teff", "logg", "mh")
