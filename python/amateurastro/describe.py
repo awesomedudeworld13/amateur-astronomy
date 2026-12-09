@@ -31,9 +31,11 @@ WHITE_DWARF_LOGG = 6.5
 def spectral_type(teff: float, logg: float | None = None) -> tuple[str, str] | None:
     """(type, plain words), e.g. ("G2V", "main-sequence dwarf"), from temperature and gravity.
     None outside 2350-44900 K. Without log g, no luminosity class."""
+    if logg is not None and not math.isfinite(logg):  # NaN would match no class below
+        logg = None
     if logg is not None and logg >= WHITE_DWARF_LOGG:
         return "white dwarf", "white dwarf"
-    if not 2350 <= teff <= 44900:
+    if not 2350 <= teff <= 44900:  # (False for NaN too)
         return None
     sp = min(_SPT, key=lambda r: abs(math.log(r[0] / teff)))[1]
     if logg is None:
@@ -44,7 +46,9 @@ def spectral_type(teff: float, logg: float | None = None) -> tuple[str, str] | N
 
 def teff_from_type(sp_type: str) -> float | None:
     """Temperature for a spectral type you measured yourself, e.g. "K3" or "G2V" -> 4830 or 5770 K."""
-    m = re.match(r"\s*([OBAFGKM])\s*(\d(?:\.\d)?)?", sp_type.upper())
+    if not isinstance(sp_type, str):
+        return None
+    m = re.match(r"\s*([OBAFGKM])\s*(\d(?:\.\d)?)?", sp_type[:20].upper())
     if not m:
         return None
     want = m.group(1) + (m.group(2) or "5")
@@ -144,7 +148,7 @@ def emission(sp_type: str | None = None, otype: str | None = None, young: bool =
     if otype in _EMISSION_TYPES:
         out.append(f"Catalogued as {_EMISSION_TYPES[otype]}.")
     # an "e" right after the type and class ("M7.5e", "B2Ve", "M4.5Ve") marks emission lines
-    if sp_type and re.match(r"^[OBAFGKM][\d.]*(?:I{1,3}|IV|V|VI)?[ab]?e", sp_type) and not out:
+    if isinstance(sp_type, str) and re.match(r"^[OBAFGKM][\d.]*(?:I{1,3}|IV|V|VI)?[ab]?e", sp_type[:40]) and not out:
         out.append(f"Its catalogued type {sp_type} has an 'e': emission lines seen, usually hydrogen "
                    "(H-alpha at 656.3 nm).")
     if young and not out:
@@ -187,12 +191,17 @@ def constellation(ra: float, dec: float) -> str:
 
 # ---- all together -------------------------------------------------------------------------------------
 
+def _finite(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
 def look(p: dict, obs: dict, young: bool = False) -> dict:
     """Everything above that the available numbers allow. p = characterize()'s params, obs = its inputs."""
     out = {}
     teff = p["teff"]["value"] if "teff" in p else None
     logg = p["logg"]["value"] if "logg" in p else None
-    if logg is None and "mass" in p and "radius" in p:  # g = G M / R^2; the Sun's log g is 4.438
+    if logg is None and "mass" in p and "radius" in p and p["mass"]["value"] > 0 and p["radius"]["value"] > 0:
+        # g = G M / R^2; the Sun's log g is 4.438
         logg = 4.438 + math.log10(p["mass"]["value"]) - 2 * math.log10(p["radius"]["value"])
     if teff is not None:
         st = spectral_type(teff, logg)
@@ -200,8 +209,8 @@ def look(p: dict, obs: dict, young: bool = False) -> dict:
             out["spectral_type"], out["type_words"] = st
         out["color"] = color_name(teff)
         out["color_hex"] = color_hex(teff)
-    if obs.get("sp_type"):
-        out["catalog_type"] = obs["sp_type"]
+    if isinstance(obs.get("sp_type"), str) and obs["sp_type"].strip():
+        out["catalog_type"] = obs["sp_type"].strip()[:40]
         if obs.get("sp_type_from"):
             out["catalog_type_from"] = obs["sp_type_from"]
     # lines: from the measured type when there is one, else the estimate
@@ -213,9 +222,9 @@ def look(p: dict, obs: dict, young: bool = False) -> dict:
         out["emission"] = em
     if obs.get("abundances"):
         out["elements"] = obs["abundances"]
-    if obs.get("phot_g_mean_mag") is not None:
+    if _finite(obs.get("phot_g_mean_mag")):
         out["v_mag"] = round(v_mag(obs["phot_g_mean_mag"], obs.get("bp_rp")), 2)
         out["see_with"] = see_with(out["v_mag"])
-    if obs.get("ra") is not None and obs.get("dec") is not None:
+    if _finite(obs.get("ra")) and _finite(obs.get("dec")) and -90 <= obs["dec"] <= 90:
         out["constellation"] = constellation(obs["ra"], obs["dec"])
     return out

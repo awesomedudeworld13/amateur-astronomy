@@ -39,8 +39,10 @@ jobs:
         with:
           path: ${{ github.workspace }}/../amast-home
           key: amast-home-${{ hashFiles('python/amateurastro/db.py') }}   # new checksums = new files
+      - if: runner.os == 'macOS'
+        run: brew install libomp   # lightgbm's macOS wheel needs the OpenMP runtime
       - name: install (builds the C++ engine)
-        run: python -m pip install . pytest httpx hypothesis
+        run: python -m pip install . scikit-learn pytest httpx hypothesis
       - if: matrix.torch
         run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: the engine must import (otherwise its tests would quietly skip)
@@ -97,3 +99,10 @@ jobs:
       - uses: actions/checkout@v7
       - run: pipx run build --sdist
       - run: pipx run twine check --strict dist/*
+
+  lint:
+    # unused imports, undefined names, likely bugs (rules in pyproject.toml)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx run ruff check python

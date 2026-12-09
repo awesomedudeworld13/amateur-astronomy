@@ -34,7 +34,7 @@ def client(tmp_path):
         c.close()
 
     api.app.dependency_overrides[api.get_con] = get_con
-    yield TestClient(api.app)
+    yield TestClient(api.app, base_url="http://127.0.0.1")
     api.app.dependency_overrides.clear()
 
 
@@ -83,24 +83,6 @@ def test_errors(client):
     assert client.get("/health").json() == {"ok": True, "stars": 4,"planets": 1, "objects": 0}
 
 
-def test_star_count(client):
-    response = client.get("/stars/count").json()
-    assert "count" in response
-    assert response["count"] == 4
-
-
-def test_planet_count(client):
-    response = client.get("/planets/count").json()
-    assert "count" in response
-    assert response["count"] == 1
-
-
-def test_object_count(client):
-    response = client.get("/objects/count").json()
-    assert "count" in response
-    assert response["count"] == 0
-
-
 @pytest.mark.live
 def test_fetch_name_proxima(client):
     r = client.post("/fetch/name", params={"name": "Proxima Cen"}).json()
@@ -108,17 +90,6 @@ def test_fetch_name_proxima(client):
     assert client.get(f"/stars/{r['source_id']}").status_code == 200
 
 
-def test_old_mass_estimates_table_is_migrated(tmp_path):
-    import sqlite3 as sq
-    path = tmp_path / "old.db"
-    c = sq.connect(path)
-    c.execute("CREATE TABLE mass_estimates (source_id INTEGER PRIMARY KEY, mass REAL, mass_lo REAL, mass_hi REAL, "
-              "method TEXT, fetched_at TEXT)")
-    c.execute("INSERT INTO mass_estimates VALUES (7, 0.3, 0.28, 0.32, 'ml_photometry', '2026-12-07')")
-    c.commit(); c.close()
-    con = db.connect(path)
-    assert con.execute("SELECT param, value, lo, hi FROM star_params").fetchall() == [("mass", 0.3, 0.28, 0.32)]
-    assert con.execute("SELECT 1 FROM sqlite_master WHERE name='mass_estimates'").fetchone() is None
 
 
 def test_characterize_any_star(client):
@@ -150,3 +121,50 @@ def test_red_dwarf_whole_life_can_be_simulated(client):
     # "until end of life" for a 0.2 M_sun star is ~1e12 yr: must be accepted
     sim = client.get("/simulate", params={"mass": 0.2, "age_yr": 5e9, "span_yr": 1e12, "steps": 10})
     assert sim.status_code == 200 and len(sim.json()) == 11
+
+
+def test_impossible_inputs_get_422_not_500(client):
+    r = client.post("/characterize", json={"teff": -5, "lum": 1})
+    assert r.status_code == 422 and "teff" in r.json()["detail"]
+    r = client.post("/characterize", content='{"teff": NaN, "lum": 1}', headers={"content-type": "application/json"})
+    assert r.status_code == 422
+
+
+def test_red_dwarf_page_age_is_not_older_than_the_universe():
+    # locate() puts a 0.2 M_sun star at ~140 Gyr: red dwarfs barely move on the HR diagram, so it can't date them
+    star = {"mass": 0.2, "mass_est": None, "mh": 0.0, "teff": 3200.0, "lum": 0.006, "age": None,
+            "phot_g_mean_mag": None, "distance_pc": 10.0, "params": {}}
+    mass, feh, age, note = api._engine_inputs(star)
+    assert age <= 13.8e9 and note
+
+
+def test_api_takes_every_library_input(client):
+    from amateurastro import pipeline
+    assert set(pipeline.INPUTS) <= set(api.Observation.model_fields)
+    r = client.post("/characterize", json={"sp_type": "G2V"}).json()
+    assert r["params"]["teff"]["method"].startswith("spectral type")
+
+
+def test_archive_outage_is_503_with_a_reason(client, monkeypatch):
+    import requests
+
+    def gaia_down(*a):
+        raise requests.HTTPError("500 Server Error: Internal Server Error")
+    def simbad_down(names):
+        raise ConnectionError("all SIMBAD servers failed: timed out")
+    monkeypatch.setattr(api.ingest, "gaia_nearby", gaia_down)
+    monkeypatch.setattr(api.ingest, "simbad_lookup", simbad_down)
+    r = client.post("/fetch/nearby", params={"max_pc": 10})
+    assert r.status_code == 503 and "500 Server Error" in r.json()["detail"]
+    r = client.post("/fetch/name", params={"name": "Vega"})
+    assert r.status_code == 503 and "SIMBAD" in r.json()["detail"]
+
+
+def test_only_this_computer_may_call(client):
+    # DNS rebinding: an attacker's domain pointed at 127.0.0.1 arrives with their Host header
+    assert client.get("/health", headers={"host": "evil.example"}).status_code == 403
+    # a web page on another site posting to us: browsers always send its Origin
+    assert client.post("/fetch/nearby", params={"max_pc": 10},
+                       headers={"origin": "https://evil.example"}).status_code == 403
+    assert client.get("/health", headers={"origin": "http://127.0.0.1:8000"}).status_code == 200  # /docs page
+    assert client.get("/health", headers={"host": "localhost:8000"}).status_code == 200

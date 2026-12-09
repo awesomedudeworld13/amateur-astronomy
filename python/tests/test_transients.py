@@ -31,6 +31,7 @@ def test_features_and_cutoff():
 
 
 def test_classify_and_endpoint(tmp_path, monkeypatch):
+    pytest.importorskip("sklearn")  # transients is an optional extra: pip install amateurastro[transients]
     import lightgbm as lgb
     from fastapi.testclient import TestClient
 
@@ -58,7 +59,7 @@ def test_classify_and_endpoint(tmp_path, monkeypatch):
 
     api.app.dependency_overrides[api.get_con] = get_con
     try:
-        r = TestClient(api.app).get("/transients").json()
+        r = TestClient(api.app, base_url="http://127.0.0.1").get("/transients").json()
     finally:
         api.app.dependency_overrides.clear()
     assert {x["oid"] for x in r} == {"fast", "slow"} and isinstance(r[0]["probs"], dict)

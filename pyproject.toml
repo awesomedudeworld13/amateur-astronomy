@@ -25,11 +25,11 @@ dependencies = ["numpy", "pandas>=2.2", "scipy", "astropy>=6", "astroquery>=0.4.
                 "fastapi>=0.115", "uvicorn>=0.30"]   # the local server behind amast.app()
 
 [project.optional-dependencies]
-xp = ["torch"]                                   # reading Gaia XP spectra
+xp = ["torch>=2.5"]                              # reading Gaia XP spectra
 server = []                                      # kept so old install commands still work
 transients = ["alerce", "scikit-learn"]          # live supernova classifier
 all = ["amateurastro[xp,server,transients]"]
-dev = ["amateurastro[all]", "pytest", "httpx"]
+dev = ["amateurastro[all]", "pytest", "httpx", "hypothesis", "ruff"]
 
 [project.urls]
 Homepage = "https://github.com/awesomedudeworld13/amateur-astronomy"
@@ -53,3 +53,10 @@ MACOSX_DEPLOYMENT_TARGET = "11.0"   # std::filesystem needs macOS 10.15+
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]
 markers = ["live: hits real NASA/ESA/CDS services (needs internet)"]
+
+[tool.ruff.lint]
+# pyflakes (unused/undefined names), syntax-level pycodestyle, and bugbear (likely bugs). No style rules:
+# the code's layout is deliberate.
+select = ["E4", "E7", "E9", "F", "B"]
+ignore = ["B008",  # FastAPI's Depends()/Query() defaults are how FastAPI declares inputs
+          "B905"]  # zip() over arrays built the same length right above

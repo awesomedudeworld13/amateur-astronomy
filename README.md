@@ -163,6 +163,10 @@ The server is a REST API you can also use directly:
 
 Gaia source ids are sent as strings: they're 19 digits, which doesn't fit exactly in a JSON number.
 
+Errors: `422` means the input can't be right (a negative temperature, NaN, a star outside the models), and the
+`detail` says which input. `503` means Gaia, SIMBAD or a download isn't answering; try again later. The server
+only answers programs on your own computer: requests from other websites open in your browser get `403`.
+
 ### Inputs `star()` and `/characterize` understand
 
 All optional:
@@ -181,8 +185,13 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -e ".[dev]" -Cwheel.cmake=false
 cmake -S cpp -B cpp/build && cmake --build cpp/build --config Release    # builds the engine into python/amateurastro/
 ctest --test-dir cpp/build -C Release
+.venv/Scripts/python -m ruff check python                             # lint (rules in pyproject.toml)
 cd python && ../.venv/Scripts/python -m pytest -m "not live"         # "live" tests need internet
+cd ../java && ./gradlew test                                          # app tests
 ```
+
+CI (`.github/workflows/ci.yml`) runs all of these on every push, plus the C++ tests under AddressSanitizer
+and UBSan; a release is only built when they pass.
 
 Retraining (needs internet; the Gaia archive is often flaky, so the downloads retry and resume):
 

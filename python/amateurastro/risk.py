@@ -147,7 +147,7 @@ def _name_hipparcos(con, ids):
         return
     try:
         names = ingest.simbad_lookup([f"HIP {-i}" for i in todo])
-    except RuntimeError as e:  # SIMBAD down: the list just shows HIP numbers
+    except ConnectionError as e:  # SIMBAD down: the list just shows HIP numbers
         print(f"no names: {e}")
         return
     # These stars have no Gaia id; objects.gaia_dr3_id holds our own (negative) id for them.

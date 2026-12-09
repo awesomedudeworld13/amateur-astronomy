@@ -2,7 +2,7 @@
 
     python -m amateurastro.masses fetch   # ~1 GB-free: Gaia stars within 100 pc + 2MASS Ks -> data/train/
     python -m amateurastro.masses train   # label, train, print accuracy -> models/mass_*.txt
-    python -m amateurastro.masses apply   # estimate every cached star -> mass_estimates table
+    python -m amateurastro.masses apply   # estimate every cached star -> star_params table
 
 Labels ("true" masses to learn from), best source first:
   1. M dwarfs: Mann et al. 2019 infrared mass-luminosity relation (2MASS Ks; ~2-3% accurate).
@@ -16,7 +16,6 @@ The model then learns photometry -> mass, so it works for stars with only Gaia c
 """
 import math
 import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd

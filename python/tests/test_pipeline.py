@@ -171,3 +171,28 @@ def test_main_sequence_age_is_a_range():
     assert a["lo"] < 5800 and a["hi"] > 9000
     assert "somewhere between" in summary(r)
     assert not any("Metals" in n for n in r["notes"])  # metals were given
+
+
+def test_impossible_inputs_are_refused():
+    import pytest
+    nan, inf = float("nan"), float("inf")
+    for bad in ({"teff": -5, "lum": 1}, {"teff": 5772, "lum": 0}, {"teff": nan, "lum": 1},
+                {**SUN, "distance_pc": inf}, {"mass": -1}, {"xp_coefficients": [nan] * 110}):
+        with pytest.raises(ValueError):
+            characterize(bad)
+    characterize({**SUN, "parallax": -2.0, "mh": -1.5})  # negative parallax and metals are real data
+
+
+def test_missing_archive_extras_are_mentioned(monkeypatch):
+    import pandas as pd
+    from amateurastro import ingest
+    from amateurastro.pipeline import star
+    monkeypatch.setattr(ingest, "simbad_lookup", lambda names: pd.DataFrame([dict(
+        name="X", main_id="X", otype="*", sp_type="G2V", gaia_dr3_id=4000000000000000001)]))
+    monkeypatch.setattr(ingest, "gaia_by_id", lambda ids: pd.DataFrame([dict(
+        phot_g_mean_mag=9.67, bp_rp=0.82, parallax=10.0, teff=5772.0, logg=4.44, mh=0.0, ra=10.0, dec=10.0)]))
+    def down(sid):
+        raise ConnectionError("timed out")
+    monkeypatch.setattr(ingest, "extras", down)
+    r = star("X")
+    assert "mass" in r["params"] and any("dust" in n and "infrared" in n for n in r["notes"])

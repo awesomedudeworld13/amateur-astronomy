@@ -105,11 +105,55 @@ def _pct(draws):
     return float(np.percentile(d, 16)), float(np.percentile(d, 84))
 
 
+# Inputs that only make sense above zero, and error bars that can't be negative. (Parallax can be
+# negative: for faint far stars the measurement scatters below zero. Magnitudes and [M/H] can too.)
+_POSITIVE = ("teff", "lum", "mass", "distance_pc")
+_NON_NEGATIVE = ("teff_err", "parallax_error", "phot_g_mean_mag_error")
+# Beyond anything real (hottest stars ~250,000 K, brightest ~10 million L_sun, single stars can't be measured
+# past nearby galaxies, the Sun itself is magnitude -27). Past these the math overflows instead of answering.
+_MAX = {"teff": 1e6, "lum": 1e8, "distance_pc": 1e7}
+_MAGNITUDES = ("phot_g_mean_mag", "j_m", "ks_m", "w1mpro", "w2mpro", "w3mpro", "w4mpro")
+XP_LEN = 110  # a Gaia XP spectrum: 55 BP + 55 RP coefficients
+
+
+def _check(obs: dict) -> None:
+    """ValueError for numbers no star can have (NaN, infinity, a negative temperature...), before they reach
+    math.log10 or the C++ engine and come out as a crash or a silent garbage answer."""
+    for k in INPUTS:
+        v = obs.get(k)
+        if v is None or k in ("young", "sp_type"):
+            continue
+        if k == "xp_coefficients":
+            if len(v) != XP_LEN or not all(math.isfinite(x) for x in v):
+                raise ValueError(f"xp_coefficients must be a Gaia XP spectrum: {XP_LEN} finite numbers (55 BP + 55 RP)")
+            continue
+        if not math.isfinite(v):
+            raise ValueError(f"{k} must be a finite number, got {v!r}")
+        if (k in _POSITIVE and v <= 0) or (k in _NON_NEGATIVE and v < 0):
+            raise ValueError(f"{k} must be {'positive' if k in _POSITIVE else 'zero or more'}, got {v!r}")
+        if v > _MAX.get(k, math.inf) or (k in _MAGNITUDES and abs(v) > 50):
+            raise ValueError(f"{k} = {v!r} is beyond any real star: a typo?")
+    if 0 < (obs.get("parallax") or 0) < 1000 / _MAX["distance_pc"]:
+        raise ValueError(f"parallax = {obs['parallax']!r} mas puts the star farther than any single star can be measured")
+
+
+def track_age(eng, mass: float, feh: float, teff: float, lum: float) -> float | None:
+    """Age (yr) from where the star sits on its track, or None when its spot can't date it: red dwarfs sit
+    still on the HR diagram for trillions of years, so the fit would call them older than the universe."""
+    age = eng.locate(mass, feh, math.log10(teff), math.log10(lum)).age
+    return age if age <= AGE_UNIVERSE else None
+
+
+ASSUMED_AGE_YR = 5e9  # a typical Milky Way disk star; used only for light stars whose age is unknown
+ASSUMED_AGE_NOTE = "Age unknown; assumed 5 Gyr (doesn't change the life stage of a star this light)."
+
+
 def characterize(obs: dict) -> dict:
     """obs keys (all optional): xp_coefficients, teff, logg, mh, lum, mass, phot_g_mean_mag, bp_rp, parallax, distance_pc,
     a_g (dust dimming in G, mag), and 1-sigma errors teff_err (K), parallax_error (mas), phot_g_mean_mag_error (mag) for the lum/radius error bars.
     Young stars: young=True, or infrared magnitudes ks_m, w1mpro..w4mpro (a disk shows as an excess); j_m (2MASS J)
     then gives Teff and L from BP-RP + J."""
+    _check(obs)
     p: dict[str, dict] = {}
     notes = []
     sources = obs.get("sources") or {}  # which values came from a catalogue; the rest are yours ("given")
@@ -242,12 +286,12 @@ def characterize(obs: dict) -> dict:
         mass = p["mass"]["value"]
         try:
             if age is None and "teff" in p and "lum" in p:
-                age = eng.locate(mass, feh, math.log10(p["teff"]["value"]), math.log10(p["lum"]["value"])).age
-            if age is not None and age > AGE_UNIVERSE:  # red dwarfs sit still on the HR diagram for
-                age = None                               # trillions of years: the fit can't date them
+                age = track_age(eng, mass, feh, p["teff"]["value"], p["lum"]["value"])
+            if age is not None and age > AGE_UNIVERSE:  # fit_mass's age has the same red-dwarf problem
+                age = None
             if age is None and mass < 0.9:
-                age = 5e9
-                notes.append("Age unknown; assumed 5 Gyr (doesn't change the life stage of a star this light).")
+                age = ASSUMED_AGE_YR
+                notes.append(ASSUMED_AGE_NOTE)
             if age is not None:
                 state = eng.state(mass, feh, age)
             else:
@@ -406,6 +450,7 @@ def star(name: str | None = None, **known) -> dict:
     if not name and not known:
         raise TypeError('give a star name, e.g. star("Tau Ceti"), or numbers, e.g. star(teff=5772, lum=1.0)')
     obs = {}
+    missed = None  # a note when part of the archive data couldn't be fetched
     if name:
         from amateurastro import ingest
         hit = ingest.simbad_lookup([name])
@@ -430,8 +475,10 @@ def star(name: str | None = None, **known) -> dict:
         obs["sources"] = {k: "Gaia DR3" for k in _GAIA_OBS if k in obs}  # labels; your own numbers say "given"
         try:
             ex = ingest.extras(int(gid))  # dust + 2MASS infrared
-        except Exception:  # archive hiccup: go on without them rather than fail
+        except Exception as e:  # archive hiccup: go on without them rather than fail, but say so
             ex = {}
+            missed = (f"Couldn't fetch Gaia's dust and infrared data ({type(e).__name__}), so no dust correction or "
+                      "infrared mass; try again later for a better answer.")
         if not (obs.get("parallax", 0) > 0 and 1000 / obs["parallax"] > DUST_FREE_PC):
             ex.pop("a_g", None)
         obs.update(ex)
@@ -441,5 +488,7 @@ def star(name: str | None = None, **known) -> dict:
         obs.get("sources", {}).pop(k, None)
     obs.update(known)
     r = characterize(obs)
+    if missed:
+        r["notes"].append(missed)
     r["inputs"] = obs
     return r

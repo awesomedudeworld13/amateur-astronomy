@@ -270,7 +270,8 @@ def train(epochs: int = 80):
     Xs, Ys = (X - x_mu) / x_sd, (Y - y_mu) / y_sd
     M = np.isfinite(Ys).astype(np.float32)
     Ys = np.nan_to_num(Ys)
-    t = lambda a: torch.from_numpy(np.ascontiguousarray(a, dtype=np.float32))
+    def t(a):
+        return torch.from_numpy(np.ascontiguousarray(a, dtype=np.float32))
 
     net = _net(X.shape[1], len(NAMES))
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-4)
@@ -325,7 +326,11 @@ def predict(xp) -> pd.DataFrame:
     Spectra unlike anything in training (white dwarfs, quasars...) get NaN, not a guess."""
     import torch
     from scipy.spatial import cKDTree
-    m = torch.load(db.asset(MODEL), weights_only=False)
+    # weights_only: a .pt file is a pickle, and a full pickle load can run any code hidden in the file. Only
+    # tensors plus the numpy arrays we saved (normalization, support points) are allowed to be rebuilt.
+    safe = [np.ndarray, np.dtype, np._core.multiarray._reconstruct] + [getattr(np.dtypes, n) for n in np.dtypes.__all__]
+    with torch.serialization.safe_globals(safe):
+        m = torch.load(db.asset(MODEL), weights_only=True)
     net = _net(len(m["x_mu"]), len(m["names"]))
     net.load_state_dict(m["state"])
     net.eval()

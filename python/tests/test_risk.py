@@ -37,7 +37,7 @@ def test_risk_endpoint(tmp_path, monkeypatch):
                                                teff=3660.0, lum=47_000.0)]))
     db.upsert(con, "aliases", pd.DataFrame([dict(source_id=-27989, catalog="hip", ext_id="27989")]))
     def no_simbad(names):  # offline test: SIMBAD "down", so the list falls back to HIP numbers
-        raise RuntimeError("offline")
+        raise ConnectionError("offline")
     monkeypatch.setattr(risk.ingest, "simbad_lookup", no_simbad)
     risk.update(con)
 
@@ -49,7 +49,7 @@ def test_risk_endpoint(tmp_path, monkeypatch):
 
     api.app.dependency_overrides[api.get_con] = get_con
     try:
-        client = TestClient(api.app)
+        client = TestClient(api.app, base_url="http://127.0.0.1")
         r = client.get("/risk").json()
         s = client.get("/stars/-27989").json()  # a negative (non-Gaia) id works on the star page too
     finally:

@@ -61,7 +61,8 @@ def asset(p: Path) -> Path:
     """A downloadable file (e.g. ROOT / "models" / "mass_mid.txt"): fetched on first use, re-fetched when this
     version of amateurastro expects a different one, and refused if its checksum doesn't match.
     In a source checkout, files you made yourself (retrained models) are left alone."""
-    import time, urllib.request
+    import time
+    import urllib.request
     if p.name not in ASSETS:  # not a release file: fine if it's yours (e.g. a model you trained), never downloaded
         if p.exists():
             return p
@@ -146,12 +147,6 @@ def connect(path=DB_PATH) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
     con.executescript(SCHEMA)
-    # note: one-off migration from milestone 6a's table; delete once every DB has run it
-    if con.execute("SELECT 1 FROM sqlite_master WHERE name='mass_estimates'").fetchone():
-        with con:
-            con.execute("INSERT OR REPLACE INTO star_params (source_id, param, value, lo, hi, method, fetched_at) "
-                        "SELECT source_id, 'mass', mass, mass_lo, mass_hi, method, fetched_at FROM mass_estimates")
-            con.execute("DROP TABLE mass_estimates")
     return con
 
 

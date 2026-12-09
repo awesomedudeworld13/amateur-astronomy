@@ -6,15 +6,17 @@
     python -m amateurastro.ingest simbad "Proxima Cen" "Vega"
 """
 import argparse
-import logging
 import time
 
+import astroquery
 import pandas as pd
 
-# astroquery logs every query at INFO ("Query finished.", "Login to gaia TAP server"): keep users' output clean
-logging.getLogger("astroquery").setLevel(logging.WARNING)
-
 from amateurastro import db
+
+# astroquery logs every query at INFO ("Query finished.", "Login to gaia TAP server"): keep users' output clean.
+# Use its own logger: touching logging.getLogger("astroquery") before astroquery is imported makes a
+# plain Logger under that name, and astroquery then crashes setting up its own.
+astroquery.log.setLevel("WARNING")
 
 GAIA_COLS = """g.source_id, g.ra, g.dec, g.parallax, 1000.0 / g.parallax AS distance_pc,
     g.pmra, g.pmdec, g.radial_velocity, g.phot_g_mean_mag, g.bp_rp,
@@ -35,7 +37,6 @@ _gaia_ready = False
 def env(key: str) -> str | None:
     """A setting from the environment or the repo's .env file (gitignored; never commit secrets)."""
     import os
-    from pathlib import Path
     if os.environ.get(key):
         return os.environ[key]
     f = db.ROOT / ".env"
@@ -180,7 +181,7 @@ def simbad_lookup(names) -> pd.DataFrame:
                                 dtype=object).astype({"gaia_dr3_id": "Int64"})
         except Exception as e:  # server down -> try the next mirror
             last_err = e
-    raise RuntimeError(f"all SIMBAD servers failed: {last_err}")
+    raise ConnectionError(f"all SIMBAD servers failed: {last_err}")
 
 
 def main(argv=None):

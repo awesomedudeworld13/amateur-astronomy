@@ -184,7 +184,7 @@ def fetch(max_pc: float = 500) -> pd.DataFrame:
 def _fetch_slice(lo: float, hi: float) -> pd.DataFrame:
     """Stars Gaia's variability classifier calls young (YSO), with their 2MASS and WISE magnitudes."""
     # One query with all the joins also gets HTTP 500, so ask three times and merge here.
-    base = f"""FROM gaiadr3.vari_classifier_result AS v
+    base = """FROM gaiadr3.vari_classifier_result AS v
         JOIN gaiadr3.gaia_source AS g ON g.source_id = v.source_id"""
     where = f"""WHERE v.best_class_name = 'YSO' AND g.parallax > {lo} AND g.parallax <= {hi}
         AND g.parallax_over_error > 10"""

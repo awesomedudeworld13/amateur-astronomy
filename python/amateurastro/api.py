@@ -6,11 +6,13 @@ Only listens on 127.0.0.1: nothing outside this PC can reach it.
 """
 import math
 import sqlite3
+from urllib.parse import urlsplit
 
 import pandas as pd
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from amateurastro import db, ingest, mist, pipeline, risk, transients
 
@@ -23,9 +25,33 @@ STAR_SELECT = ("SELECT " + ", ".join(f"s.{c.strip()}" for c in STAR_COLS.split("
                ", e.value AS mass_est, e.lo AS mass_est_lo, e.hi AS mass_est_hi, e.method AS mass_method "
                "FROM stars s LEFT JOIN star_params e "
                "ON e.source_id = s.source_id AND e.param = 'mass' AND e.method = 'ml_photometry'")
-ASSUMED_AGE_YR = 5e9  # typical Milky Way disk star, used only when a low-mass star's age is unknown
 
 app = FastAPI(title="amateurastro")
+
+
+LOCAL = {"127.0.0.1", "localhost", "::1"}
+
+
+@app.middleware("http")
+async def _local_only(request: Request, call_next):
+    """Listening on 127.0.0.1 keeps other computers out, but not web pages open in your own browser:
+    - a page on another site can POST here (browsers send those without asking); it always carries an Origin header.
+    - "DNS rebinding" points an attacker's domain at 127.0.0.1 so the browser lets their page read the answers;
+      those requests carry the attacker's domain as Host.
+    The desktop app and Python send no Origin and Host 127.0.0.1; /docs sends Origin http://127.0.0.1:8000."""
+    origin = request.headers.get("origin")
+    if request.url.hostname not in LOCAL or (origin and urlsplit(origin).hostname not in LOCAL):
+        return JSONResponse(status_code=403, content={"detail": "only programs on this computer may use this server"})
+    return await call_next(request)
+
+
+@app.exception_handler(OSError)
+def _offline(request: Request, e: OSError):
+    """Gaia, SIMBAD or a model download failed (every network error is an OSError). That's the outside world,
+    not a bug here: 503 with the reason, so the app can show it instead of a bare "HTTP 500"."""
+    return JSONResponse(status_code=503, content={
+        "detail": f"An online archive or download isn't answering ({type(e).__name__}: {str(e)[:200]}). "
+                  "Try again later."})
 
 
 def get_con():
@@ -60,11 +86,12 @@ def _state_json(st) -> dict:
 
 
 def _run(fn, *args):
-    """Engine calls raise ValueError for inputs outside the MIST grid -> 422, not a 500."""
+    """Engine calls and characterize() raise ValueError for impossible inputs or ones outside the MIST grid:
+    that's the caller's mistake (422), not a server crash (500)."""
     try:
         return fn(*args)
     except ValueError as e:
-        raise HTTPException(422, str(e))
+        raise HTTPException(422, str(e)) from e
 
 
 def _engine_inputs(star: dict) -> tuple[float, float, float, str | None]:
@@ -81,14 +108,15 @@ def _engine_inputs(star: dict) -> tuple[float, float, float, str | None]:
         lum = pipeline.luminosity(star["phot_g_mean_mag"], star["distance_pc"], teff)
     if teff and lum:
         # Start from the star's observed spot on the HR diagram, so the simulated path begins at its dot.
-        st = _run(mist.engine().locate, mass, feh, math.log10(teff), math.log10(lum))
-        return mass, feh, st.age, None
+        age = _run(pipeline.track_age, mist.engine(), mass, feh, teff, lum)
+        if age is not None:
+            return mass, feh, age, None
     if star["age"] is not None:
         return mass, feh, star["age"] * 1e9, None
     if mass < 0.9:
         # Stars this light stay on the main sequence longer than the universe's age, so the life
         # stage doesn't depend on the exact age; assume a typical one and say so.
-        return mass, feh, ASSUMED_AGE_YR, "Age unknown; assumed 5 Gyr (doesn't change the life stage of a star this light)."
+        return mass, feh, pipeline.ASSUMED_AGE_YR, pipeline.ASSUMED_AGE_NOTE
     raise HTTPException(422, "no temperature/luminosity or age for this star")
 
 
@@ -108,24 +136,6 @@ def _get_star(con, source_id: int) -> dict:
 def health(con=Depends(get_con)):
     n = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("stars", "planets", "objects")}
     return {"ok": True, **n}
-
-
-@app.get("/stars/count")
-def star_count(con=Depends(get_con)):
-    count = con.execute("SELECT COUNT(*) FROM stars").fetchone()[0]
-    return {"count": count}
-
-
-@app.get("/planets/count")
-def planet_count(con=Depends(get_con)):
-    count = con.execute("SELECT COUNT(*) FROM planets").fetchone()[0]
-    return {"count": count}
-
-
-@app.get("/objects/count")
-def object_count(con=Depends(get_con)):
-    count = con.execute("SELECT COUNT(*) FROM objects").fetchone()[0]
-    return {"count": count}
 
 
 @app.get("/stars")
@@ -226,14 +236,15 @@ class Observation(BaseModel):
     w2mpro: float | None = None
     w3mpro: float | None = None
     w4mpro: float | None = None
+    sp_type: str | None = Field(None, max_length=20)  # e.g. "G2V": gives a temperature when none is known
+    ra: float | None = Field(None, ge=0, lt=360)  # deg: for the constellation
+    dec: float | None = Field(None, ge=-90, le=90)
 
 
 @app.post("/characterize")
 def characterize(obs: Observation, span_yr: float = Query(0, ge=0, le=1e14), steps: int = Query(100, ge=1, le=5000)):
     """Any star, even one no catalog has: estimate everything we can, and its future if span_yr > 0."""
-    if obs.xp_coefficients is not None and len(obs.xp_coefficients) != 110:
-        raise HTTPException(422, "xp_coefficients must be a Gaia XP spectrum: 55 BP + 55 RP coefficients")
-    r = pipeline.characterize(obs.model_dump())
+    r = _run(pipeline.characterize, obs.model_dump())
     out = {"params": r["params"], "notes": r["notes"], "state": None, "simulation": None}
     if r["state"] is not None:
         st = r["state"]

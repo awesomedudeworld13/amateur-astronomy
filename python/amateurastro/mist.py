@@ -26,7 +26,7 @@ OUT = db.ROOT / "data" / "mist"
 def shrink_eep(text: str) -> list[str]:
     """Rows of one .track.eep file -> '<eep> <KEEP columns>' lines. Row i is EEP i+1 (MIST convention)."""
     lines = text.splitlines()
-    first_data = next(i for i, l in enumerate(lines) if l.strip() and not l.startswith("#"))
+    first_data = next(i for i, line in enumerate(lines) if line.strip() and not line.startswith("#"))
     names = lines[first_data - 1].lstrip("#").split()  # last header line holds the column names
     idx = [names.index(k) for k in KEEP]
     out = []
