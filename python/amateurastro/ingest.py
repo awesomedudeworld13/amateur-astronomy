@@ -106,6 +106,13 @@ def gaia_by_id(source_ids) -> pd.DataFrame:
     return _gaia(f"g.source_id IN ({ids})", len(source_ids)) if ids else pd.DataFrame()
 
 
+def dust_g(source_id: int) -> float | None:
+    """Gaia GSP-Phot's estimate of how many magnitudes dust dims this star in the G band (None if it has none)."""
+    q = f"SELECT ag_gspphot FROM gaiadr3.astrophysical_parameters WHERE source_id = {int(source_id)}"
+    df = gaia().launch_job(q).get_results().to_pandas()
+    return None if df.empty or pd.isna(df.iloc[0, 0]) else float(df.iloc[0, 0])
+
+
 def exoplanets() -> pd.DataFrame:
     from astroquery.ipac.nexsci.nasa_exoplanet_archive import NasaExoplanetArchive
     t = NasaExoplanetArchive.query_criteria(table="pscomppars", select=PLANET_COLS)

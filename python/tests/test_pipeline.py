@@ -81,3 +81,11 @@ def test_star_front_door_with_numbers():
     r = amateurastro.star(teff=5772, lum=1.0)
     assert r["inputs"] == {"teff": 5772, "lum": 1.0}
     assert 0.9 < r["params"]["mass"]["value"] < 1.1
+
+
+def test_dust_correction_brightens_the_star():
+    from amateurastro import pipeline
+    base = {"teff": 5772, "phot_g_mean_mag": 10.0, "parallax": 2.0}
+    plain = pipeline.characterize(base)["params"]["lum"]["value"]
+    dusty = pipeline.characterize({**base, "a_g": 1.0})["params"]["lum"]["value"]
+    assert abs(dusty / plain - 10 ** 0.4) < 1e-6  # 1 mag of dust = 2.5x the light

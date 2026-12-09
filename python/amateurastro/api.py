@@ -220,6 +220,7 @@ class Observation(BaseModel):
     teff_err: float | None = None  # 1-sigma errors, for luminosity and radius error bars
     parallax_error: float | None = None
     phot_g_mean_mag_error: float | None = None
+    a_g: float | None = None  # dust dimming in the G band (mag)
     young: bool | None = None  # known to be a newborn star (e.g. in a star-forming region)
     j_m: float | None = None   # 2MASS J; with ks_m and WISE w1mpro..w4mpro the infrared shows a disk
     ks_m: float | None = None

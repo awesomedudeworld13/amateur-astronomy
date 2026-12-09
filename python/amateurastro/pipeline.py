@@ -97,7 +97,7 @@ def _pct(draws):
 
 def characterize(obs: dict) -> dict:
     """obs keys (all optional): xp_coefficients, teff, logg, mh, lum, mass, phot_g_mean_mag, bp_rp, parallax, distance_pc,
-    and 1-sigma errors teff_err (K), parallax_error (mas), phot_g_mean_mag_error (mag) for the lum/radius error bars.
+    a_g (dust dimming in G, mag), and 1-sigma errors teff_err (K), parallax_error (mas), phot_g_mean_mag_error (mag) for the lum/radius error bars.
     Young stars: young=True, or infrared magnitudes ks_m, w1mpro..w4mpro (a disk shows as an excess); j_m (2MASS J)
     then gives Teff and L from BP-RP + J."""
     p: dict[str, dict] = {}
@@ -146,6 +146,9 @@ def characterize(obs: dict) -> dict:
         s_t = obs.get("teff_err") or ((t["hi"] - t["lo"]) / 2 if t["lo"] is not None and t["hi"] is not None else 0.0)
         teffs = _draws(t["value"], s_t, rng)
     g = obs.get("phot_g_mean_mag")
+    if g is not None and obs.get("a_g"):  # dust dims the star by a_g magnitudes; undo it
+        g -= obs["a_g"]
+        notes.append(f"Dust correction: {obs['a_g']:.2f} mag of dimming removed.")
     if "lum" not in p and "teff" in p and dist and g is not None:
         L = luminosity(g, dist, p["teff"]["value"])
         if L:
@@ -231,6 +234,10 @@ def characterize(obs: dict) -> dict:
     return {"params": p, "state": state, "feh": feh, "notes": notes}
 
 
+# Within ~100 pc the Sun sits in a dust-poor bubble; Gaia's per-star dust estimate is noisier than the
+# real dimming there, so it's only used for farther stars.
+DUST_FREE_PC = 100
+
 # Gaia columns that are measurements (not Gaia's own model outputs like FLAME mass), passed to characterize()
 _GAIA_OBS = ("phot_g_mean_mag", "bp_rp", "parallax", "teff", "logg", "mh")
 
@@ -254,6 +261,11 @@ def star(name: str | None = None, **known) -> dict:
         row = ingest.gaia_by_id([int(gid)]).iloc[0]
         obs = {k: float(row[k]) for k in _GAIA_OBS if pd.notna(row.get(k))}
         obs["source_id"] = str(int(gid))
+        if obs.get("parallax", 0) > 0 and 1000 / obs["parallax"] > DUST_FREE_PC:
+            try:
+                obs["a_g"] = ingest.dust_g(int(gid))
+            except Exception:  # archive hiccup: go on without the dust correction rather than fail
+                obs["a_g"] = None
     obs.update(known)
     r = characterize(obs)
     r["inputs"] = obs
