@@ -14,7 +14,6 @@ Data comes from ESA Gaia, NASA (Exoplanet Archive, MAST), ZTF/ALeRCE, TNS and ot
 | Stellar evolution engine | C++ (pybind11) | `cpp/` |
 | Desktop app | Java (JavaFX) | `java/` |
 
-See [PLAN.md](PLAN.md) for the full plan and milestones.
 
 ## Run it (everyday)
 Setup below is already done on this PC. Open the `StellarProject` folder in VS Code.
