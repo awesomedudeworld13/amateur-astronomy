@@ -52,11 +52,16 @@ def gaia():
         _gaia_ready = True
         user, password = env("GAIA_USER"), env("GAIA_PASSWORD")
         if user and password:
-            try:
-                Gaia.login(user=user, password=password)
-                print("logged in to the Gaia archive", flush=True)
-            except Exception as e:  # wrong password / archive down: anonymous still works
-                print(f"Gaia login failed ({str(e)[:60]}); continuing anonymously", flush=True)
+            for attempt in range(4):  # ESA's login server often drops the connection; it's not the password
+                try:
+                    Gaia.login(user=user, password=password)
+                    print("logged in to the Gaia archive", flush=True)
+                    break
+                except Exception as e:  # still failing after retries: anonymous access works too
+                    if attempt == 3:
+                        print(f"Gaia login failed ({str(e)[:60]}); continuing anonymously", flush=True)
+                    else:
+                        time.sleep(10 * (attempt + 1))
     return Gaia
 
 
@@ -106,11 +111,25 @@ def gaia_by_id(source_ids) -> pd.DataFrame:
     return _gaia(f"g.source_id IN ({ids})", len(source_ids)) if ids else pd.DataFrame()
 
 
-def dust_g(source_id: int) -> float | None:
-    """Gaia GSP-Phot's estimate of how many magnitudes dust dims this star in the G band (None if it has none)."""
-    q = f"SELECT ag_gspphot FROM gaiadr3.astrophysical_parameters WHERE source_id = {int(source_id)}"
-    df = gaia().launch_job(q).get_results().to_pandas()
-    return None if df.empty or pd.isna(df.iloc[0, 0]) else float(df.iloc[0, 0])
+def extras(source_id: int) -> dict:
+    """For one star: Gaia's dust estimate a_g (mag of dimming in G) and 2MASS J/Ks magnitudes, where known."""
+    sid = int(source_id)
+    out = {}
+    ap = gaia().launch_job(f"SELECT ag_gspphot FROM gaiadr3.astrophysical_parameters WHERE source_id = {sid}"
+                           ).get_results().to_pandas()
+    if len(ap) and pd.notna(ap.iloc[0, 0]):
+        out["a_g"] = float(ap.iloc[0, 0])
+    # Gaia's documented 2MASS chain (see masses.fetch); ph_qual is J,H,Ks quality letters, A/B = good
+    tm = gaia().launch_job(f"""SELECT t.j_m, t.ks_m, t.ph_qual FROM gaiadr3.tmass_psc_xsc_best_neighbour AS x
+        JOIN gaiadr3.tmass_psc_xsc_join AS j USING (clean_tmass_psc_xsc_oid)
+        JOIN gaiadr1.tmass_original_valid AS t ON t.designation = j.original_psc_source_id
+        WHERE x.source_id = {sid}""").get_results().to_pandas()
+    if len(tm):
+        q = str(tm["ph_qual"].iloc[0])
+        for band, i in (("j_m", 0), ("ks_m", 2)):
+            if len(q) > i and q[i] in "AB" and pd.notna(tm[band].iloc[0]):
+                out[band] = float(tm[band].iloc[0])
+    return out
 
 
 def exoplanets() -> pd.DataFrame:

@@ -272,11 +272,13 @@ def star(name: str | None = None, **known) -> dict:
         row = ingest.gaia_by_id([int(gid)]).iloc[0]
         obs = {k: float(row[k]) for k in _GAIA_OBS if pd.notna(row.get(k))}
         obs["source_id"] = str(int(gid))
-        if obs.get("parallax", 0) > 0 and 1000 / obs["parallax"] > DUST_FREE_PC:
-            try:
-                obs["a_g"] = ingest.dust_g(int(gid))
-            except Exception:  # archive hiccup: go on without the dust correction rather than fail
-                obs["a_g"] = None
+        try:
+            ex = ingest.extras(int(gid))  # dust + 2MASS infrared
+        except Exception:  # archive hiccup: go on without them rather than fail
+            ex = {}
+        if not (obs.get("parallax", 0) > 0 and 1000 / obs["parallax"] > DUST_FREE_PC):
+            ex.pop("a_g", None)
+        obs.update(ex)
     obs.update(known)
     r = characterize(obs)
     r["inputs"] = obs
