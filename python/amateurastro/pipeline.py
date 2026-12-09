@@ -23,7 +23,12 @@ MBOL_SUN = 4.74
 # Gaia DR3 bolometric correction for the G band, BC_G = sum a_i (Teff - 5772)^i
 # (Andrae et al. 2018, the same polynomial Gaia's FLAME uses; valid 3300-8000 K).
 _BC_HOT = (6.000e-02, 6.731e-05, -6.647e-08, 2.859e-11, -7.197e-15)   # 4000-8000 K
-_BC_COOL = (1.749e+00, 1.977e-03, 3.737e-07, -8.966e-08, -4.183e-11)  # 3300-4000 K
+_BC_COOL = (1.749e+00, 1.977e-03, 3.737e-07, -8.966e-11, -4.183e-14)  # 3300-4000 K
+# (a3, a4 as in Gaia's FLAME documentation; checked against Mamajek: within ~0.1 mag, joins at 3300 and 4000 K)
+
+# Red dwarfs below 3300 K: Mamajek's dwarf table (M3.5V-M9.5V), BC_G = Mbol - M_G.
+_T_COOL = (2350, 2380, 2420, 2570, 2630, 2680, 2740, 2810, 2930, 3060, 3110, 3210, 3270)
+_BC_G_COOL = (-2.73, -2.66, -2.48, -2.25, -2.36, -2.01, -1.92, -2.07, -1.63, -1.41, -1.30, -1.11, -1.05)
 
 
 # Hot stars (Gaia's polynomial stops at 8000 K): Mamajek's dwarf table, A5V-O3V, Teff vs BC_V.
@@ -35,7 +40,9 @@ _BC_V_HOT = (0.00, -0.04, -0.14, -0.21, -0.36, -0.42, -0.73, -1.05, -1.34, -1.54
 
 
 def bc_g(teff: float) -> float | None:
-    """Magnitudes to add to G to account for the light Gaia's band doesn't see. None outside 3300-44900 K."""
+    """Magnitudes to add to G to account for the light Gaia's band doesn't see. None outside 2350-44900 K."""
+    if 2350 <= teff < 3300:
+        return float(np.interp(teff, _T_COOL, _BC_G_COOL))
     if 8000 < teff <= 44900:
         return float(np.interp(teff, _T_HOT, _BC_V_HOT))
     if not 3300 <= teff <= 8000:
@@ -161,7 +168,7 @@ def characterize(obs: dict) -> dict:
             lums = np.array([luminosity(gg, d, tt) if d > 0 else None for gg, d, tt in zip(gs, dists, teffs)], dtype=float)
             p["lum"] = _p(L, *_pct(lums), method="G + distance + BC_G")
         else:
-            notes.append("No bolometric correction outside 3300-44900 K, so no luminosity.")
+            notes.append("No bolometric correction outside 2350-44900 K, so no luminosity.")
     if "lum" in p and "teff" in p:
         if lums is None:  # luminosity was given: only the temperature's error moves the radius
             lums = np.full(N_DRAWS, p["lum"]["value"])
@@ -194,7 +201,9 @@ def characterize(obs: dict) -> dict:
         if 4.5 < abs_ks < 11:  # the relation's calibrated range (about 0.08-0.7 M_sun)
             m = float(masses.mann_mass(abs_ks))
             p["mass"] = _p(m, m * (1 - MANN_ERR), m * (1 + MANN_ERR), "Mann 2019 (M_Ks)")
-    if "mass" not in p and "teff" in p and "lum" in p:
+    # ...and without Ks, the machine-learning mass (trained on Mann masses) beats those low-running tracks
+    ml_ok = all(obs.get(k) is not None for k in ("phot_g_mean_mag", "bp_rp", "parallax"))
+    if "mass" not in p and "teff" in p and "lum" in p and not (red and not young and ml_ok):
         s_t = math.hypot(FIT_SIG_LOGT, _log_sigma(p["teff"]))  # the star's own errors add to the model's
         s_l = math.hypot(FIT_SIG_LOGL, _log_sigma(p["lum"]))
         f = eng.fit_mass(feh, math.log10(p["teff"]["value"]), math.log10(p["lum"]["value"]), s_t, s_l)
@@ -204,7 +213,7 @@ def characterize(obs: dict) -> dict:
             hi = f.mass * 10 ** math.hypot(math.log10(f.mass_hi / f.mass), MASS_FLOOR)
             p["mass"] = _p(f.mass, lo, hi, "fit_mass (MIST tracks)")
             age = f.age
-    if "mass" not in p and obs.get("phot_g_mean_mag") is not None and obs.get("bp_rp") is not None and obs.get("parallax"):
+    if "mass" not in p and ml_ok and obs["parallax"]:
         from amateurastro import masses
         try:
             m = masses.predict(pd.DataFrame([{k: obs[k] for k in ("parallax", "phot_g_mean_mag", "bp_rp")}])).iloc[0]

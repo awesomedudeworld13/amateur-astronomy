@@ -13,10 +13,11 @@ Temperature: 2,829 K  [from: Gaia DR3]
 Surface gravity (log g): 5.14  [from: Gaia DR3]
 Metals [M/H]: -0.181 (0 = same as the Sun)  [from: Gaia DR3]
 Distance: 1.3 parsecs  [from: Gaia parallax]
+Luminosity: 0.00214 x the Sun  [from: brightness + distance]
+Radius: 0.193 x the Sun  [from: temperature + luminosity]
 Mass: 0.12 x the Sun, likely 0.113 to 0.126  [from: machine-learning model (brightness + color)]
 Life stage: main sequence, about 5 billion years old
 Next: red giant branch in about 2.21 trillion years
-Note: No bolometric correction outside 3300-44900 K, so no luminosity.
 Note: Age unknown; assumed 5 Gyr (doesn't change the life stage of a star this light).
 ```
 
@@ -56,6 +57,14 @@ print(m["value"], m["lo"], m["hi"])   # best guess, and the likely range
 ```
 
 `r["params"]` holds every estimate (`teff`, `lum`, `radius`, `mass`, `age_myr`, ...), and `r["notes"]` holds the plain-language notes.
+If something couldn't be worked out from what you gave, it's simply missing, and `r["params"]["mass"]` stops with `KeyError: 'mass'`. The notes say why. To check first:
+
+```python
+if "mass" in r["params"]:
+    print(r["params"]["mass"]["value"])
+else:
+    print(r["notes"])
+```
 
 **Inputs you can give** (all optional; everyday names like `temperature=`, `luminosity=`, `distance=` and `metallicity=` work too, and a typo gets a "did you mean" hint):
 
@@ -76,7 +85,7 @@ print(m["value"], m["lo"], m["hi"])   # best guess, and the likely range
 
 - *"SIMBAD doesn't know ..."*: try another name for the star (e.g. "HD 10700" for Tau Ceti), or give numbers instead.
 - *"no Gaia DR3 counterpart (too bright for Gaia?)"*: very bright stars like Vega and Betelgeuse aren't in Gaia. Look up their temperature and luminosity and pass those in.
-- *"Not enough data for a mass"*: it needs at least a temperature plus a luminosity (or a magnitude and a distance).
+- *"Not enough data for a mass"* or `KeyError: 'mass'`: it needs at least a temperature plus a luminosity (or a magnitude and a distance).
 - Network errors: the star archives are sometimes down. Wait a bit and try again.
 
 ## Install from source

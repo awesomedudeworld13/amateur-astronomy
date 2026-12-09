@@ -120,3 +120,9 @@ def test_no_star_is_older_than_the_universe():
     r = characterize({"teff": 3050, "lum": 0.0017})  # red dwarf: its HR position can't date it
     assert r["state"].age <= 13.8e9
     assert any("Age unknown" in n for n in r["notes"])
+
+
+def test_red_dwarf_luminosity_from_brightness():
+    from amateurastro.pipeline import luminosity
+    assert abs(luminosity(8.195, 1.83, 3228) / 0.00346 - 1) < 0.15        # Barnard's star (Mann 2015), below 3300 K
+    assert abs(luminosity(9.29, 10, 3560) / 10 ** -1.54 - 1) < 0.15      # an M2 dwarf (Mamajek), 3300-4000 K
