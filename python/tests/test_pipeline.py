@@ -133,3 +133,32 @@ def test_typo_of_everyday_name_gets_a_hint():
     from amateurastro import star
     with pytest.raises(TypeError, match="did you mean 'temperature'"):
         star(temprature=5000)
+
+
+def test_looks_for_a_sunlike_star():
+    from amateurastro import star
+    lk = star(temperature=5772, luminosity=1.0)["looks"]
+    assert lk["spectral_type"] == "G2V" and lk["color"] == "yellow"
+    assert any("Ca II" in x for x in lk["lines"])
+
+
+def test_your_spectral_type_gives_a_temperature():
+    from amateurastro import star
+    r = star(spectral_type="K3V", magnitude=6, distance=10)
+    assert r["params"]["teff"]["value"] == 4830
+    assert "spectral_type" not in r["looks"]          # not read back to you
+    assert "catalog_type_from" not in r["looks"]      # and not called SIMBAD's
+
+
+def test_describe_pieces():
+    from amateurastro import describe as d
+    assert d.color_hex(6500)[:3] == "#ff" and d.color_hex(30000).endswith("ff")   # white-ish, blue
+    assert d.spectral_type(4300, 2.0)[0] == "K6III" and d.spectral_type(10000, 8)[0] == "white dwarf"
+    assert d.emission("M4.5Ve") and not d.emission("K1.5IIIFe-0.5")               # "Fe" is iron, not emission
+    assert d.see_with(5.5).startswith("naked eye") and d.see_with(8) == "binoculars"
+    assert d.constellation(217.43, -62.68) == "Centaurus"                          # Proxima
+
+
+def test_range_always_holds_the_value():
+    from amateurastro.pipeline import _p
+    assert _p(1.0, 1.1, 2.0)["lo"] == 1.0

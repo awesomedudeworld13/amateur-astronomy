@@ -15,7 +15,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from amateurastro import mist
+from amateurastro import describe, mist
 
 TEFF_SUN = 5772.0
 MBOL_SUN = 4.74
@@ -67,6 +67,8 @@ def radius(lum: float, teff: float) -> float:
 
 
 def _p(value, lo=None, hi=None, method=None):
+    if lo is not None and hi is not None:  # bumpy tables can push the best value just outside its own range
+        lo, hi = min(lo, value), max(hi, value)
     return {"value": value, "lo": lo, "hi": hi, "method": method}
 
 
@@ -132,6 +134,10 @@ def characterize(obs: dict) -> dict:
 
     # Is it a newborn star? Either the caller says so, or warm dust from a disk shows in the infrared.
     from amateurastro import protostars
+    if "teff" not in p and obs.get("sp_type"):  # a spectral type (e.g. from your own spectroscope) -> temperature
+        t = describe.teff_from_type(obs["sp_type"])
+        if t:  # +-5%: about one subtype; giants run a little cooler than dwarfs of the same type
+            p["teff"] = _p(t, t * 0.95, t * 1.05, "spectral type (Mamajek)")
     young = bool(obs.get("young"))
     slope = protostars.spectral_index({k: obs[k] for k in protostars.BANDS if obs.get(k) is not None})
     if slope:
@@ -239,8 +245,10 @@ def characterize(obs: dict) -> dict:
             else:
                 notes.append("Age unknown, so no life stage: add temperature and luminosity (or brightness and "
                              "distance) to place it on its track.")
-        except ValueError as e:  # mass outside the MIST grid
-            notes.append(str(e))
+        except ValueError:  # mass outside the MIST grid
+            lo_m, hi_m = eng.min_mass(), eng.max_mass()
+            notes.append(f"No life stage: the evolution models cover {lo_m:g} to {hi_m:g} times the Sun's mass, "
+                         f"and this star is {'lighter' if mass < lo_m else 'heavier'}.")
     elif "teff" in p and "lum" in p:  # enough data, but no normal star looks like this
         t, lum = p["teff"]["value"], p["lum"]["value"]
         if t < 2600:
@@ -253,7 +261,7 @@ def characterize(obs: dict) -> dict:
             notes.append("This temperature and luminosity fit no star track; check the inputs.")
     else:
         notes.append("Not enough data for a mass: need a spectrum or temperature, plus brightness and distance.")
-    return {"params": p, "state": state, "feh": feh, "notes": notes}
+    return {"params": p, "state": state, "feh": feh, "notes": notes, "looks": describe.look(p, obs, young)}
 
 
 PHASES = {-1: "pre-main sequence", 0: "main sequence", 2: "red giant branch",
@@ -271,7 +279,8 @@ _LABELS = {"teff": ("Temperature", "K"), "lum": ("Luminosity", "x the Sun"), "ra
 _METHODS = {"given": "your input", "parallax": "Gaia parallax", "Stefan-Boltzmann": "temperature + luminosity",
             "G + distance + BC_G": "brightness + distance", "ml_photometry": "machine-learning model (brightness + color)",
             "fit_mass (MIST tracks)": "stellar evolution models (MIST)", "xp_mlp": "Gaia spectrum model",
-            "Mann 2019 (M_Ks)": "infrared brightness (Mann et al. 2019)"}
+            "Mann 2019 (M_Ks)": "infrared brightness (Mann et al. 2019)",
+            "spectral type (Mamajek)": "spectral type"}
 
 
 def _num(x: float) -> str:
@@ -300,6 +309,27 @@ def summary(result: dict) -> str:
         if st.next_phase_in and st.next_phase_in > 0:
             nxt = "the end of its life" if st.next_phase == -99 else PHASES.get(st.next_phase, st.next_phase)
             lines.append(f"Next: {nxt} in about {_years(st.next_phase_in)}")
+    lk = result.get("looks") or {}
+    if "spectral_type" in lk:
+        words = lk["type_words"] if lk["type_words"] not in ("", lk["spectral_type"]) else ""
+        lines.append(f"Spectral type: {lk['spectral_type']}{f' ({words})' if words else ''}  [from: temperature"
+                     f"{' + gravity' if words else ''}]")
+    if "catalog_type" in lk:
+        lines.append(f"Catalogued type: {lk['catalog_type']}  [from: SIMBAD, measured from its spectrum]"
+                     if lk.get("catalog_type_from") == "SIMBAD" else f"Spectral type: {lk['catalog_type']}  [from: your input]")
+    if "color" in lk:
+        lines.append(f"Color: {lk['color']} ({lk['color_hex']})")
+    if "see_with" in lk:
+        lines.append(f"Brightness: magnitude {lk['v_mag']:.1f}; to see it: {lk['see_with']}")
+    if "constellation" in lk:
+        lines.append(f"Constellation: {lk['constellation']}")
+    if "elements" in lk:
+        found = ", ".join(f"{describe.ELEMENT_NAMES[k]} ({v['lines']})" for k, v in lk["elements"].items())
+        lines.append(f"Elements found in its spectrum (lines used): {found}  [from: Gaia RVS spectrum]")
+    lines += [f"Emission: {e}" for e in lk.get("emission", [])]
+    if "lines" in lk:
+        lines.append("Lines to look for:")
+        lines += [f"  - {x}" for x in lk["lines"]]
     lines += [f"Note: {n}" for n in result.get("notes", [])]
     return "\n".join(lines)
 
@@ -316,11 +346,12 @@ _GAIA_OBS = ("phot_g_mean_mag", "bp_rp", "parallax", "teff", "logg", "mh")
 # every input star()/characterize() understands
 INPUTS = ("teff", "logg", "mh", "lum", "mass", "phot_g_mean_mag", "bp_rp", "parallax", "distance_pc", "a_g",
           "teff_err", "parallax_error", "phot_g_mean_mag_error", "young", "j_m", "ks_m",
-          "w1mpro", "w2mpro", "w3mpro", "w4mpro", "xp_coefficients")
+          "w1mpro", "w2mpro", "w3mpro", "w4mpro", "xp_coefficients", "sp_type", "ra", "dec")
 
 # everyday names accepted too: star(temperature=5772, luminosity=1)
 ALIASES = {"temperature": "teff", "luminosity": "lum", "distance": "distance_pc", "metallicity": "mh",
-           "feh": "mh", "gravity": "logg", "magnitude": "phot_g_mean_mag", "color": "bp_rp", "colour": "bp_rp"}
+           "feh": "mh", "gravity": "logg", "magnitude": "phot_g_mean_mag", "color": "bp_rp", "colour": "bp_rp",
+           "spectral_type": "sp_type"}
 
 
 def star(name: str | None = None, **known) -> dict:
@@ -338,7 +369,7 @@ def star(name: str | None = None, **known) -> dict:
                  for k in unknown]
         raise TypeError(f"unknown input {', '.join(hints)}. Valid inputs: {', '.join(INPUTS)}")
     for k, v in known.items():  # "5772" typed as text -> 5772.0
-        if k not in ("young", "xp_coefficients") and v is not None and not isinstance(v, (int, float)):
+        if k not in ("young", "xp_coefficients", "sp_type") and v is not None and not isinstance(v, (int, float)):
             try:
                 known[k] = float(v)
             except (TypeError, ValueError):
@@ -356,6 +387,11 @@ def star(name: str | None = None, **known) -> dict:
             raise ValueError(f"{name!r} has no Gaia DR3 counterpart (too bright for Gaia?); pass its numbers instead")
         row = ingest.gaia_by_id([int(gid)]).iloc[0]
         obs = {k: float(row[k]) for k in _GAIA_OBS if pd.notna(row.get(k))}
+        obs.update({k: float(row[k]) for k in ("ra", "dec") if pd.notna(row.get(k))})
+        for k in ("sp_type", "otype"):  # SIMBAD's measured spectral type and object type
+            if str(hit[k].iloc[0]).strip():
+                obs[k] = str(hit[k].iloc[0]).strip()
+        obs["sp_type_from"] = "SIMBAD"
         obs["source_id"] = str(int(gid))
         obs["source"] = "Gaia DR3"  # the method label for catalogue values (your own numbers say "given")
         try:
@@ -365,6 +401,8 @@ def star(name: str | None = None, **known) -> dict:
         if not (obs.get("parallax", 0) > 0 and 1000 / obs["parallax"] > DUST_FREE_PC):
             ex.pop("a_g", None)
         obs.update(ex)
+    if "sp_type" in known:
+        obs.pop("sp_type_from", None)  # the type is yours now, not SIMBAD's
     obs.update(known)
     r = characterize(obs)
     r["inputs"] = obs

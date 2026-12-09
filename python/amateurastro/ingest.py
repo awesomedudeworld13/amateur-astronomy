@@ -115,10 +115,21 @@ def extras(source_id: int) -> dict:
     """For one star: Gaia's dust estimate a_g (mag of dimming in G) and 2MASS J/Ks magnitudes, where known."""
     sid = int(source_id)
     out = {}
-    ap = gaia().launch_job(f"SELECT ag_gspphot FROM gaiadr3.astrophysical_parameters WHERE source_id = {sid}"
-                           ).get_results().to_pandas()
-    if len(ap) and pd.notna(ap.iloc[0, 0]):
-        out["a_g"] = float(ap.iloc[0, 0])
+    from amateurastro.describe import ELEMENTS
+    cols = ", ".join(f"{k}_gspspec, {k}_gspspec_nlines" for k in ELEMENTS)
+    ap = gaia().launch_job(f"SELECT ag_gspphot, flags_gspspec, {cols} FROM gaiadr3.astrophysical_parameters "
+                           f"WHERE source_id = {sid}").get_results().to_pandas()
+    if len(ap) and pd.notna(ap["ag_gspphot"].iloc[0]):
+        out["a_g"] = float(ap["ag_gspphot"].iloc[0])
+    # Gaia RVS element abundances, kept only when the first 13 quality flags are all 0 (the best fits)
+    if len(ap) and str(ap["flags_gspspec"].iloc[0])[:13] == "0" * 13:
+        ab = {}
+        for k, (sym, _) in ELEMENTS.items():
+            v, n = ap[f"{k}_gspspec"].iloc[0], ap[f"{k}_gspspec_nlines"].iloc[0]
+            if pd.notna(v) and pd.notna(n) and n > 0:
+                ab[sym] = {"value": float(v), "lines": int(n)}
+        if ab:
+            out["abundances"] = ab
     # Gaia's documented 2MASS chain (see masses.fetch); ph_qual is J,H,Ks quality letters, A/B = good
     tm = gaia().launch_job(f"""SELECT t.j_m, t.ks_m, t.ph_qual FROM gaiadr3.tmass_psc_xsc_best_neighbour AS x
         JOIN gaiadr3.tmass_psc_xsc_join AS j USING (clean_tmass_psc_xsc_oid)
