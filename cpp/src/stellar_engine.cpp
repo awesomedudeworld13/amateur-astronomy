@@ -17,9 +17,17 @@ double lerp(double a, double b, double t) { return a + (b - a) * t; }
 // "feh_m0.50.txt" -> -0.50, "feh_p0.25.txt" -> +0.25
 double parse_feh(const std::string& stem) {
     std::string tag = stem.substr(4);  // drop "feh_"
-    double v = std::stod(tag.substr(1));
+    if (tag.size() < 2 || (tag[0] != 'm' && tag[0] != 'p'))
+        throw std::runtime_error("bad MIST file name " + stem + " (expected feh_m0.50 or feh_p0.25)");
+    std::size_t used = 0;
+    double v = std::stod(tag.substr(1), &used);  // throws on non-numbers
+    if (used != tag.size() - 1 || !std::isfinite(v))
+        throw std::runtime_error("bad MIST file name " + stem);
     return tag[0] == 'm' ? -v : v;
 }
+
+// Real MIST tracks have ~1700 EEPs; anything far beyond that is a corrupt (or hostile) file.
+constexpr std::size_t kMaxPoints = 100000;
 
 std::vector<Track> load_file(const fs::path& path, double feh) {
     std::ifstream in(path);
@@ -30,12 +38,22 @@ std::vector<Track> load_file(const fs::path& path, double feh) {
         if (word != "TRACK") throw std::runtime_error("bad MIST file " + path.string());
         Track t;
         t.feh = feh;
-        std::size_t n = 0;
+        long long n = 0;  // signed: a "-1" in the file must be caught, not wrap around to a huge size
         in >> t.init_mass >> n;
-        t.pts.resize(n);
+        if (!in || !(t.init_mass > 0) || !std::isfinite(t.init_mass) || n < 2 ||
+            n > static_cast<long long>(kMaxPoints))
+            throw std::runtime_error("bad TRACK header in " + path.string());
+        t.pts.resize(static_cast<std::size_t>(n));
         for (Point& p : t.pts)  // `Point&` = reference: we fill the element in place
             in >> p.eep >> p.age >> p.mass >> p.logL >> p.logTeff >> p.logR >> p.phase;
         if (!in) throw std::runtime_error("truncated MIST file " + path.string());
+        for (std::size_t i = 0; i < t.pts.size(); ++i) {
+            const Point& p = t.pts[i];
+            if (!std::isfinite(p.age) || !std::isfinite(p.mass) || !std::isfinite(p.logL) ||
+                !std::isfinite(p.logTeff) || !std::isfinite(p.logR) || !std::isfinite(p.eep) ||
+                !(p.age > 0) || (i > 0 && p.age < t.pts[i - 1].age))
+                throw std::runtime_error("bad values in a track of " + path.string());
+        }
         // A few MIST models crashed early (e.g. 16 M_sun at [Fe/H]=-0.5 stops at ZAMS). Drop tracks
         // that end on/before the main sequence while young; low-mass tracks that end there because
         // they outlive the universe (> 20 Gyr) are fine.
@@ -45,7 +63,18 @@ std::vector<Track> load_file(const fs::path& path, double feh) {
         if (last.phase <= 0 && last.age < 2e10) continue;
         tracks.push_back(std::move(t));
     }
-    return tracks;  // already sorted by mass (the Python script writes them that way)
+    // Sorted by mass with no repeats: interpolation divides by the gap between neighbouring masses.
+    std::sort(tracks.begin(), tracks.end(),
+              [](const Track& a, const Track& b) { return a.init_mass < b.init_mass; });
+    tracks.erase(std::unique(tracks.begin(), tracks.end(),
+                             [](const Track& a, const Track& b) { return a.init_mass == b.init_mass; }),
+                 tracks.end());
+    if (tracks.size() < 2) throw std::runtime_error("fewer than 2 usable tracks in " + path.string());
+    return tracks;
+}
+
+void check_finite(double v, const char* what) {
+    if (!std::isfinite(v)) throw std::invalid_argument(std::string(what) + " must be a finite number");
 }
 
 // Blend two tracks EEP-by-EEP. Age is blended in log space (lifetimes scale like powers of mass).
@@ -121,8 +150,11 @@ Engine::Engine(const std::string& mist_dir) {
             files.emplace_back(parse_feh(e.path().stem().string()), e.path());
     }
     if (files.empty())
-        throw std::runtime_error("no MIST tracks in " + mist_dir + " (run: python -m astroml.mist)");
+        throw std::runtime_error("no MIST tracks in " + mist_dir + " (run: python -m amateurastro.mist)");
     std::sort(files.begin(), files.end());
+    for (std::size_t k = 1; k < files.size(); ++k)
+        if (files[k].first == files[k - 1].first)
+            throw std::runtime_error("two MIST files for the same [Fe/H] in " + mist_dir);
     for (const auto& [feh, path] : files) {
         fehs_.push_back(feh);
         grids_.push_back(load_file(path, feh));
@@ -150,6 +182,8 @@ Track Engine::track_at_feh(std::size_t grid, double mass) const {
 }
 
 Track Engine::track(double mass, double feh) const {
+    check_finite(mass, "mass");
+    check_finite(feh, "[Fe/H]");
     if (fehs_.size() == 1) return track_at_feh(0, mass);
     feh = std::clamp(feh, fehs_.front(), fehs_.back());
     std::size_t i = bracket(fehs_, feh);
@@ -196,12 +230,15 @@ StarState state_on_track(const Track& tr, double age_yr) {
 }
 
 StarState Engine::state(double mass, double feh, double age_yr) const {
+    check_finite(age_yr, "age");
     return state_on_track(track(mass, feh), age_yr);
 }
 
 std::vector<StarState> Engine::evolve(double mass, double feh, double age_yr, double span_yr,
                                       int steps) const {
-    if (steps < 1) throw std::invalid_argument("steps must be >= 1");
+    if (steps < 1 || steps > 1000000) throw std::invalid_argument("steps must be 1 to 1000000");
+    check_finite(age_yr, "age");
+    check_finite(span_yr, "span");
     Track t = track(mass, feh);  // build the track once, sample it many times
     std::vector<StarState> out;
     out.reserve(steps + 1);
@@ -211,6 +248,8 @@ std::vector<StarState> Engine::evolve(double mass, double feh, double age_yr, do
 }
 
 StarState Engine::locate(double mass, double feh, double logTeff, double logL) const {
+    check_finite(logTeff, "logTeff");
+    check_finite(logL, "logL");
     Track t = track(mass, feh);
     // Tracks cross themselves: a young contracting 1 M_sun star passes right through the Sun's
     // HR position, but only for ~1 Myr vs ~5 Gyr on the main sequence. So score each segment by
@@ -233,6 +272,11 @@ StarState Engine::locate(double mass, double feh, double logTeff, double logL) c
 }
 
 MassFit Engine::fit_mass(double feh, double logTeff, double logL, double sig_logT, double sig_logL) const {
+    check_finite(feh, "[Fe/H]");
+    check_finite(logTeff, "logTeff");
+    check_finite(logL, "logL");
+    if (!(sig_logT > 0) || !(sig_logL > 0) || !std::isfinite(sig_logT) || !std::isfinite(sig_logL))
+        throw std::invalid_argument("fit_mass uncertainties must be positive and finite");
     // note: uses the nearest [Fe/H] grid instead of blending two (grid step is 0.25-0.5 dex,
     // a small mass bias); blend the two posteriors if metal-poor stars need better masses.
     std::size_t gi = 0;

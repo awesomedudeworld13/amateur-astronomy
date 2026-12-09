@@ -1,0 +1,43 @@
+# Every night: the tests that talk to the real star archives (Gaia, SIMBAD, NASA) and check that every
+# release file still downloads with the right checksum. These depend on services we don't control, so
+# they're kept out of the per-commit CI; a failure here means an outside service changed or is down
+# (see DEPENDENCIES.md for what each one is used for and what breaks).
+name: live
+
+on:
+  schedule:
+    - cron: "17 6 * * *"   # 06:17 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archives:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13" }
+      - run: python -m pip install . pytest httpx hypothesis
+      - name: live tests (a failure lists which service broke)
+        run: python -m pytest -m live -ra --strict-markers
+
+  downloads:
+    # every file amateurastro downloads must still be there with its pinned checksum
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13" }
+      - run: python -m pip install .
+      - run: |
+          python - <<'EOF'
+          import tempfile
+          from pathlib import Path
+          from amateurastro import db
+          with tempfile.TemporaryDirectory() as d:
+              for name in db.ASSETS:
+                  db.asset(Path(d) / name)   # downloads and verifies, or raises
+                  print("ok", name)
+          EOF

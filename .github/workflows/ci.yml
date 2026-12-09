@@ -1,0 +1,99 @@
+# Runs on every push and pull request, and before every release (wheels.yml calls it): nothing reaches
+# PyPI unless all of this passes. The tests here never touch the star archives (those run nightly in
+# live.yml), so a Gaia outage can't turn CI red.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:      # wheels.yml runs this first
+  workflow_dispatch:
+
+concurrency:          # a newer push to the same branch cancels the older run
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.11", "3.14"]
+        include:
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.13", torch: true }   # one job also runs the spectrum model tests
+    env:
+      AMATEURASTRO_HOME: ${{ github.workspace }}/../amast-home   # downloaded tracks and models (cached)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "${{ matrix.python }}" }
+      - uses: actions/cache@v6
+        with:
+          path: ${{ github.workspace }}/../amast-home
+          key: amast-home-${{ hashFiles('python/amateurastro/db.py') }}   # new checksums = new files
+      - name: install (builds the C++ engine)
+        run: python -m pip install . pytest httpx hypothesis
+      - if: matrix.torch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: the engine must import (otherwise its tests would quietly skip)
+        run: python -c "import amateurastro, amateurastro.stellar_engine; print(amateurastro.__version__)"
+      - run: python -m pytest -m "not live" -ra --strict-markers
+
+  cpp:
+    name: c++ on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with: { path: data/mist, key: "mist-${{ hashFiles('python/amateurastro/db.py') }}" }
+      - run: python .github/scripts/fetch_tracks.py
+      - run: cmake -S cpp -B build -DPYTHON_MODULE=OFF -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+
+  sanitizers:
+    # AddressSanitizer: reading/writing outside memory it owns, use-after-free, leaks.
+    # UBSan: integer overflow, bad casts, other undefined behavior. Any finding fails the job.
+    runs-on: ubuntu-latest
+    env:
+      ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with: { path: data/mist, key: "mist-${{ hashFiles('python/amateurastro/db.py') }}" }
+      - run: python .github/scripts/fetch_tracks.py
+      - run: >
+          cmake -S cpp -B build -DSANITIZE=ON -DPYTHON_MODULE=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_CXX_COMPILER=clang++
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure --timeout 1800
+
+  java:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "25" }
+      - run: bash ./gradlew test fatJar -Pfx=linux --no-daemon
+        working-directory: java
+
+  package:
+    # the source package and its metadata (what PyPI shows) must be valid
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx run build --sdist
+      - run: pipx run twine check --strict dist/*

@@ -6,7 +6,23 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
   add_compile_options(/W4 /utf-8 /Zc:__cplusplus)
+else()
+  add_compile_options(-Wall -Wextra)
 endif()
+
+# -DSANITIZE=ON: AddressSanitizer (bad memory access, leaks) + UndefinedBehaviorSanitizer (overflow,
+# bad casts...), for the tests in CI. MSVC only has AddressSanitizer.
+option(SANITIZE "build with AddressSanitizer and UBSan" OFF)
+if(SANITIZE)
+  if(MSVC)
+    add_compile_options(/fsanitize=address /Zi)
+  else()
+    add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=address,undefined)
+  endif()
+endif()
+# -DPYTHON_MODULE=OFF: just the engine and its tests (no Python or pybind11 needed)
+option(PYTHON_MODULE "build the Python module" ON)
 
 add_library(engine STATIC src/stellar_engine.cpp)
 target_include_directories(engine PUBLIC include)
@@ -16,6 +32,14 @@ if(NOT SKBUILD)  # the physics tests need the repo's data/mist, so only in a rep
   add_executable(test_engine tests/test_engine.cpp)
   target_link_libraries(test_engine PRIVATE engine)
   add_test(NAME engine COMMAND test_engine ${CMAKE_CURRENT_SOURCE_DIR}/../data/mist)
+  add_executable(test_robustness tests/test_robustness.cpp)
+  target_link_libraries(test_robustness PRIVATE engine)
+  add_test(NAME robustness COMMAND test_robustness ${CMAKE_CURRENT_BINARY_DIR}/robustness_scratch
+           ${CMAKE_CURRENT_SOURCE_DIR}/../data/mist)
+endif()
+
+if(NOT PYTHON_MODULE)
+  return()
 endif()
 
 # Python module. Uses the repo's .venv Python, and asks it where pip installed pybind11,
