@@ -1,6 +1,8 @@
 # Builds wheels for Windows, macOS and Linux. Runs when started by hand (Actions tab) or when a
 # version release (tag v*, e.g. v0.1.0) is published; on a release it also uploads everything to PyPI.
 # Data releases like data-v1 don't start with "v", so they are skipped.
+# macOS has its own job and upload: GitHub's Mac runners are often busy for hours, so the other
+# platforms go to PyPI first and the Mac wheels are added to the same version when they're ready.
 name: wheels
 
 on:
@@ -15,13 +17,24 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: pypa/cibuildwheel@v4.3.5
       - uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+
+  wheels-mac:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pypa/cibuildwheel@v4.3.5
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-wheels
           path: wheelhouse/*.whl
 
   sdist:
@@ -48,3 +61,19 @@ jobs:
           path: dist
           merge-multiple: true
       - uses: pypa/gh-action-pypi-publish@v1.14.3
+
+  publish-mac:
+    needs: [wheels-mac, publish]
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac-wheels
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          skip-existing: true   # in case the Mac wheels were ready in time for the first upload
