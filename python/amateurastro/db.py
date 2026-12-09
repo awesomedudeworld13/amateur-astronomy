@@ -25,12 +25,20 @@ ASSETS_URL = "https://github.com/awesomedudeworld13/amateur-astronomy/releases/d
 
 def asset(p: Path) -> Path:
     """A model/track file (e.g. ROOT / "models" / "mass_mid.txt"), downloaded on first use."""
-    import urllib.request
+    import time, urllib.request
     if not p.exists():
         p.parent.mkdir(parents=True, exist_ok=True)
         print(f"First use: downloading {p.name} ...", flush=True)
         tmp = p.with_name(p.name + ".part")
-        urllib.request.urlretrieve(ASSETS_URL + p.name, tmp)
+        for attempt in range(4):  # home connections drop mid-download: try again
+            try:
+                urllib.request.urlretrieve(ASSETS_URL + p.name, tmp)
+                break
+            except OSError:
+                if attempt == 3:
+                    raise
+                print("  connection dropped, retrying ...", flush=True)
+                time.sleep(5 * (attempt + 1))
         tmp.replace(p)  # only a complete file gets the real name
     return p
 
