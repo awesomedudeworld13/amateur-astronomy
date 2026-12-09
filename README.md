@@ -1,108 +1,116 @@
-# astro-ml-lab
+# amateurastro
 
-Stellar machine-learning lab:
-- supernova progenitor risk and live transient classification
-- star phase-change prediction and +1 Myr evolution simulation
-- protostar tracking
-- property prediction for newly observed stars
+Give it whatever you know about a star (a name, or a few numbers) and it estimates the rest: temperature, luminosity, radius, mass, age, composition, where the star is in its life, and what happens to it next.
 
-Data comes from ESA Gaia, NASA (Exoplanet Archive, MAST), ZTF/ALeRCE, TNS and others.
-
-| Part | Language | Folder |
-|---|---|---|
-| Data, ML, REST API | Python | `python/` |
-| Stellar evolution engine | C++ (pybind11) | `cpp/` |
-| Desktop app | Java (JavaFX) | `java/` |
-
-
-## Run it (everyday)
-Setup below is already done on this PC. Open the `StellarProject` folder in VS Code.
-
-| I want to... | Do this |
-|---|---|
-| Use the app and simulations | Terminal → Run Task → **run API** (leave it running), then Run Task → **run app (JavaFX)**. Pick a star; the simulation is on the right. |
-| Rebuild the C++ engine after editing `cpp/` | Stop the API (Ctrl+C in its terminal), then **Ctrl+Shift+B** |
-| Debug the C++ engine | Set a breakpoint, Run and Debug → **C++: engine tests** → F5 |
-| Run Python code | Open the file, Run and Debug → **Python: current file** → F5 |
-| List planets in their star's habitable zone | `.\.venv\Scripts\python -m amateurastro.habitability` |
-| Fetch, classify and age protostars within 500 pc | `.\.venv\Scripts\python -m amateurastro.protostars` |
-| Train the mass model (still in progress) | `.\.venv\Scripts\python -m amateurastro.masses fetch`, then `train`, then `apply` |
-
-The app does not call C++ directly: **app → API (Python) → engine (C++)**. So the API must be running, and the engine needs no separate start.
-
-The Gaia archive often answers `Error 500` to `masses fetch`; `train` and `apply` only work after a fetch succeeds.
-
-## Use it as a Python library
-```powershell
-pip install "git+https://github.com/awesomedudeworld13/astro-ml-lab"   # builds the C++ engine (needs a C++ compiler); later: pip install amateurastro
-```
 ```python
 import amateurastro as amast
-amast.star("Proxima Cen")          # by name: SIMBAD + Gaia DR3 (needs internet)
-amast.star(teff=5772, lum=1.0)     # by numbers (any key of pipeline.characterize)
-```
-Extras: `[xp]` (spectrum model, torch), `[server]` (REST API), `[transients]`, `[all]`. Data lives in `~/.amateurastro` (or `$AMATEURASTRO_HOME`). Tracks and models download on first use from the `data-v1` GitHub release, which needs the repo to be public.
 
-## Setup (new PC only)
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -e ".[dev]" pybind11 -Cwheel.cmake=false   # skip CMake: Ctrl+Shift+B builds the engine
-.\.venv\Scripts\python -m amateurastro.mist          # MIST evolution tracks, ~660 MB download, 90 MB kept
-```
-Build the C++ engine: in VS Code, press **Ctrl+Shift+B**, which runs the "build engine (C++)" task. It configures, builds, runs ctest, and puts `stellar_engine.*.pyd` into `python/amateurastro/`.
-
-Tests: `cd python; ..\.venv\Scripts\python -m pytest`
-
-## Fill the local database
-```powershell
-.\.venv\Scripts\python -m amateurastro.ingest nearby 20      # Gaia stars within 20 pc
-.\.venv\Scripts\python -m amateurastro.ingest exoplanets
-.\.venv\Scripts\python -m amateurastro.ingest simbad "Proxima Cen" "Vega"
+amast.star("Proxima Cen")                  # by name, looked up in SIMBAD + Gaia DR3
+amast.star(teff=5772, lum=1.0)             # or just numbers (this one is the Sun)
+amast.star(bp_rp=1.636, j_m=9.098, parallax=7.85, young=True)   # a young star, BP Tau
 ```
 
-## Desktop app (JavaFX)
-1. Start the API: Terminal → Run Task → **run API**.
-2. Start the app: Terminal → Run Task → **run app (JavaFX)**, or run `cd java; .\gradlew run`.
+Every value comes back with a 16-84% range and the method that produced it, plus plain notes like "Infrared excess (Class II): a young star with a dusty disk".
 
-- **Left:** cached stars, nearest first. **Within (pc)** + **Show** filters the list; **Download from Gaia** fetches more stars.
-- **Find:** looks up any star name with SIMBAD (for example Vega, Barnard's star, Wolf 1061) and opens it.
-- **HR diagram:** temperature vs luminosity, colored by temperature. Click a dot to select that star.
-- **3D map:** drag to rotate, scroll to zoom, click a star to select it. The Sun is gold at the center.
-- **Right:** star details, life stage, planets, and the evolution simulation (+1 Myr up to end of life) with play/pause and a time slider. The path is drawn on the HR diagram.
+## Install
 
-Java tests: `cd java; .\gradlew test`
+```
+pip install "git+https://github.com/awesomedudeworld13/astro-ml-lab"
+```
 
-## Local API (for the JavaFX app)
-In VS Code: Terminal → Run Task → **run API**. Or run `.\.venv\Scripts\python -m amateurastro.api`.
-It listens on http://127.0.0.1:8000 (this PC only); the interactive docs are at http://127.0.0.1:8000/docs.
+This compiles a small C++ engine, so you need a C++ compiler (Visual Studio Build Tools on Windows, Xcode tools on macOS, gcc on Linux). Optional extras: `[xp]` for the Gaia spectrum model (pulls in PyTorch), `[server]` for the REST API, `[transients]` for the live supernova classifier, or `[all]`.
+
+The stellar tracks and trained models download on first use into `~/.amateurastro` (set `AMATEURASTRO_HOME` to put them somewhere else).
+
+## What's inside
+
+| Part | What it does |
+|---|---|
+| `star()` / `characterize()` | The main chain: whatever you know → Teff → luminosity → radius → mass and life stage → simulated future |
+| C++ engine (`cpp/`) | Interpolates the MIST stellar evolution tracks: a star's state at any age, its future, and the mass and age that best fit an HR-diagram position |
+| Mass model | LightGBM, mass from Gaia brightness and colors alone (for stars without a temperature) |
+| XP spectrum model | PyTorch network, temperature, gravity and chemistry from a Gaia XP spectrum |
+| Protostars | Finds young stars with dusty disks within 500 pc from their infrared colors and estimates their ages |
+| Supernova risk | Ranks massive nearby stars by how soon they could reach core collapse |
+| Live transients | Classifies new supernovas from ZTF light curves (Ia, II, Ib/c, superluminous, other) |
+| Habitable zone | Lists known exoplanets that orbit where liquid water is possible |
+
+## How accurate is it?
+
+Measured on stars the models never saw during training:
+
+| What | Result |
+|---|---|
+| Mass from HR position, vs 324 eclipsing-binary stars with measured masses | median error 5.1%; masses below 0.6 M☉ run ~11% low |
+| Mass model vs its labels | 0.3% with 2MASS Ks, 1.5% with Gaia colors only |
+| XP spectrum model | Teff ±44 K, [M/H] ±0.05 dex for typical stars; weaker below 3500 K and above 7000 K |
+| Supernova type, full light curve | 87% correct (macro-F1 0.57); first 10 days only: macro-F1 0.40 |
+| Protostar ages | regions come out in the right order (ρ Oph 1.8 < Taurus 2.5 < Upper Sco 3.5 Myr), but groups older than ~3 Myr come out ~2x too young |
+
+Known gaps: no dust correction for distant stars, no luminosity without a distance, and main-sequence ages are very uncertain (a star barely changes for most of its life). Stars too bright for Gaia (Vega, Betelgeuse) need their numbers passed in directly.
+
+## Desktop app and API
+
+There is also a JavaFX desktop app (`java/`) with an HR diagram, a 3D map of nearby stars, life-simulation playback, a supernova-risk tab and a live-transients tab. It talks to a local REST API:
+
+```
+pip install -e ".[all]"
+python -m amateurastro.api          # http://127.0.0.1:8000, docs at /docs
+cd java; ./gradlew run              # in another terminal
+```
 
 | Endpoint | What |
 |---|---|
-| `GET /health` | row counts |
-| `GET /stars?max_pc&limit&with_params` | cached stars, nearest first, with x/y/z in pc for the 3D map |
-| `GET /stars/{id}` | one star + planets + SIMBAD name + current evolutionary state |
-| `GET /stars/{id}/simulate?span_yr&steps` | +1 Myr (default) evolution of that star |
-| `GET /simulate?mass&feh&age_yr&span_yr&steps` | evolution of any hypothetical star |
-| `GET /stars/count` · `/planets/count` · `/objects/count` | row count of one table |
-| `GET /risk?limit` | supernova candidates, soonest first |
-| `GET /transients?days&limit` | recent supernova-like transients with their predicted type |
-| `POST /characterize?span_yr&steps` | any star from whatever is known about it (below) |
-| `POST /fetch/nearby?max_pc` · `/fetch/cone?ra&dec&radius_deg` · `/fetch/name?name` | pull new data from Gaia/SIMBAD into the cache |
+| `POST /characterize?span_yr&steps` | any star from whatever is known about it (same inputs as `star()`) |
+| `GET /stars?max_pc&limit` · `GET /stars/{id}` | cached stars, one star with its planets and life stage |
+| `GET /stars/{id}/simulate` · `GET /simulate?mass&feh&age_yr` | evolve a cached or hypothetical star |
+| `GET /risk` · `GET /transients` | supernova candidates, recent transients with predicted types |
+| `POST /fetch/nearby` · `/fetch/cone` · `/fetch/name` | pull new stars from Gaia/SIMBAD into the local cache |
 
-### Characterize any star
-POST whatever you know about a star as JSON (every field is optional). You get back its temperature, luminosity, radius, mass, life stage and, with `span_yr`, its future. Each value has a lo/hi range and the method it came from.
-- **Brightness and distance:** `phot_g_mean_mag`, `bp_rp`, `parallax` (mas), `distance_pc`
-- **Measured properties:** `teff`, `logg`, `mh`, `lum`, `mass`
-- **Spectrum:** `xp_coefficients` (Gaia XP, 55 BP + 55 RP)
-- **Errors:** `teff_err`, `parallax_error`, `phot_g_mean_mag_error`; these give lo/hi error bars on luminosity and radius
-- **Young stars:** `young`, `j_m` (2MASS J), `ks_m`, `w1mpro`..`w4mpro`. A disk in the infrared marks a star as young, and then pre-main-sequence tracks are used.
+Gaia source ids are sent as strings: they're 19 digits, which doesn't fit exactly in a JSON number.
 
-Example, the young star BP Tau (gives about 2.7 Myr and 0.86 solar masses):
-```json
-{"bp_rp": 1.636, "j_m": 9.098, "parallax": 7.85, "young": true}
+### Inputs `star()` and `/characterize` understand
+
+All optional:
+
+- brightness and distance: `phot_g_mean_mag`, `bp_rp`, `parallax` (mas), `distance_pc`
+- measured properties: `teff`, `logg`, `mh`, `lum`, `mass`
+- spectrum: `xp_coefficients` (Gaia XP, 55 BP + 55 RP)
+- errors: `teff_err`, `parallax_error`, `phot_g_mean_mag_error`
+- young stars: `young`, `j_m` (2MASS J), `ks_m`, `w1mpro`..`w4mpro`
+
+## Development
+
+```
+python -m venv .venv
+.venv/Scripts/python -m pip install -e ".[dev]" -Cwheel.cmake=false
+cmake -S cpp -B cpp/build && cmake --build cpp/build --config Release    # builds the engine into python/amateurastro/
+ctest --test-dir cpp/build -C Release
+cd python && ../.venv/Scripts/python -m pytest -m "not live"         # "live" tests need internet
 ```
 
-Gaia ids are sent as **strings**: they're 19 digits, which doesn't fit exactly in a JSON number.
+Retraining (needs internet; the Gaia archive is often flaky, so the downloads retry and resume):
 
-## Secrets
-Copy `.env.example` to `.env` and fill in your keys. `.env` is gitignored.
+```
+python -m amateurastro.mist                       # MIST tracks
+python -m amateurastro.masses fetch|train|apply
+python -m amateurastro.xp fetch_bulk|fetch_rare|train
+python -m amateurastro.transients fetch|train|poll
+python -m amateurastro.protostars
+```
+
+Optional `.env` (see `.env.example`): a free Gaia archive account gets bigger query limits.
+
+## Data and credits
+
+This builds on public data and published models. Please cite them if you use the results:
+
+- **Gaia DR3** (ESA): astrometry, photometry, XP spectra. Gaia Collaboration, Vallenari et al. 2023
+- **MIST** stellar evolution tracks: Choi et al. 2016, Dotter 2016
+- **APOGEE DR17** (SDSS): training labels for the spectrum model. Abdurro'uf et al. 2022
+- **2MASS** and **WISE**: infrared photometry
+- **M-dwarf masses**: Mann et al. 2019. **Eclipsing binaries**: DEBCat (Southworth 2015)
+- **Bolometric corrections and colors**: Pecaut & Mamajek 2013
+- **ZTF Bright Transient Survey** labels and **ALeRCE** light curves
+- **SIMBAD** (CDS) and the **NASA Exoplanet Archive**
+- **Habitable zone**: Kopparapu et al. 2014
