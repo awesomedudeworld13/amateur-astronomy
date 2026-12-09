@@ -1,6 +1,6 @@
 """Local REST API for the JavaFX app.
 
-    python -m astroml.api          # http://127.0.0.1:8000  (interactive docs at /docs)
+    python -m amateurastro.api          # http://127.0.0.1:8000  (interactive docs at /docs)
 
 Only listens on 127.0.0.1: nothing outside this PC can reach it.
 """
@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 
 from pydantic import BaseModel
 
-from astroml import db, ingest, mist, pipeline, risk, transients
+from amateurastro import db, ingest, mist, pipeline, risk, transients
 
 PHASES = {-1: "pre-main sequence", 0: "main sequence", 2: "red giant branch",
           3: "core helium burning", 4: "early AGB", 5: "thermally pulsing AGB",
@@ -20,7 +20,7 @@ PHASES = {-1: "pre-main sequence", 0: "main sequence", 2: "red giant branch",
 
 STAR_COLS = ("source_id, ra, dec, parallax, distance_pc, pmra, pmdec, radial_velocity, "
              "phot_g_mean_mag, bp_rp, teff, logg, mh, radius, lum, mass, age, evolstage")
-# Gaia columns + the ML mass estimate (astroml.masses) for stars Gaia has no mass for.
+# Gaia columns + the ML mass estimate (amateurastro.masses) for stars Gaia has no mass for.
 STAR_SELECT = ("SELECT " + ", ".join(f"s.{c.strip()}" for c in STAR_COLS.split(",")) +
                ", e.value AS mass_est, e.lo AS mass_est_lo, e.hi AS mass_est_hi, e.method AS mass_method "
                "FROM stars s LEFT JOIN star_params e "
@@ -175,7 +175,7 @@ def simulate(mass: float = Query(..., gt=0), feh: float = 0.0, age_yr: float = Q
 
 @app.get("/risk")
 def risk_list(limit: int = Query(50, gt=0, le=1000), con=Depends(get_con)):
-    """Core-collapse supernova candidates, soonest first (run: python -m astroml.risk fetch, update)."""
+    """Core-collapse supernova candidates, soonest first (run: python -m amateurastro.risk fetch, update)."""
     con.execute(risk.TABLE)
     rows = con.execute(
         "SELECT r.*, s.distance_pc, s.teff, s.lum, a.ext_id AS hip, o.main_id "
@@ -196,7 +196,7 @@ def risk_list(limit: int = Query(50, gt=0, le=1000), con=Depends(get_con)):
 @app.get("/transients")
 def transients_list(days: float = Query(30, gt=0, le=3650), limit: int = Query(200, gt=0, le=5000),
                     con=Depends(get_con)):
-    """Recently classified ZTF transients, newest first (run: python -m astroml.transients poll)."""
+    """Recently classified ZTF transients, newest first (run: python -m amateurastro.transients poll)."""
     import json
     from astropy.time import Time
     con.execute(transients.TABLE)

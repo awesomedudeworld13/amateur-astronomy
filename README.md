@@ -25,9 +25,9 @@ Setup below is already done on this PC. Open the `StellarProject` folder in VS C
 | Rebuild the C++ engine after editing `cpp/` | Stop the API (Ctrl+C in its terminal), then **Ctrl+Shift+B** |
 | Debug the C++ engine | Set a breakpoint, Run and Debug → **C++: engine tests** → F5 |
 | Run Python code | Open the file, Run and Debug → **Python: current file** → F5 |
-| List planets in their star's habitable zone | `.\.venv\Scripts\python -m astroml.habitability` |
-| Fetch, classify and age protostars within 500 pc | `.\.venv\Scripts\python -m astroml.protostars` |
-| Train the mass model (still in progress) | `.\.venv\Scripts\python -m astroml.masses fetch`, then `train`, then `apply` |
+| List planets in their star's habitable zone | `.\.venv\Scripts\python -m amateurastro.habitability` |
+| Fetch, classify and age protostars within 500 pc | `.\.venv\Scripts\python -m amateurastro.protostars` |
+| Train the mass model (still in progress) | `.\.venv\Scripts\python -m amateurastro.masses fetch`, then `train`, then `apply` |
 
 The app does not call C++ directly: **app → API (Python) → engine (C++)**. So the API must be running, and the engine needs no separate start.
 
@@ -37,17 +37,17 @@ The Gaia archive often answers `Error 500` to `masses fetch`; `train` and `apply
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -e "python[dev]" pybind11
-.\.venv\Scripts\python -m astroml.mist          # MIST evolution tracks, ~660 MB download, 90 MB kept
+.\.venv\Scripts\python -m amateurastro.mist          # MIST evolution tracks, ~660 MB download, 90 MB kept
 ```
-Build the C++ engine: in VS Code, press **Ctrl+Shift+B**, which runs the "build engine (C++)" task. It configures, builds, runs ctest, and puts `stellar_engine.*.pyd` into `python/astroml/`.
+Build the C++ engine: in VS Code, press **Ctrl+Shift+B**, which runs the "build engine (C++)" task. It configures, builds, runs ctest, and puts `stellar_engine.*.pyd` into `python/amateurastro/`.
 
 Tests: `cd python; ..\.venv\Scripts\python -m pytest`
 
 ## Fill the local database
 ```powershell
-.\.venv\Scripts\python -m astroml.ingest nearby 20      # Gaia stars within 20 pc
-.\.venv\Scripts\python -m astroml.ingest exoplanets
-.\.venv\Scripts\python -m astroml.ingest simbad "Proxima Cen" "Vega"
+.\.venv\Scripts\python -m amateurastro.ingest nearby 20      # Gaia stars within 20 pc
+.\.venv\Scripts\python -m amateurastro.ingest exoplanets
+.\.venv\Scripts\python -m amateurastro.ingest simbad "Proxima Cen" "Vega"
 ```
 
 ## Desktop app (JavaFX)
@@ -63,7 +63,7 @@ Tests: `cd python; ..\.venv\Scripts\python -m pytest`
 Java tests: `cd java; .\gradlew test`
 
 ## Local API (for the JavaFX app)
-In VS Code: Terminal → Run Task → **run API**. Or run `.\.venv\Scripts\python -m astroml.api`.
+In VS Code: Terminal → Run Task → **run API**. Or run `.\.venv\Scripts\python -m amateurastro.api`.
 It listens on http://127.0.0.1:8000 (this PC only); the interactive docs are at http://127.0.0.1:8000/docs.
 
 | Endpoint | What |

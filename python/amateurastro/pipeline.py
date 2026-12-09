@@ -15,7 +15,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from astroml import mist
+from amateurastro import mist
 
 TEFF_SUN = 5772.0
 MBOL_SUN = 4.74
@@ -107,7 +107,7 @@ def characterize(obs: dict) -> dict:
             p[k] = _p(obs[k], method="given")
 
     if obs.get("xp_coefficients") is not None:  # spectrum -> temperature, gravity, composition
-        from astroml import xp
+        from amateurastro import xp
         lab = xp.predict([obs["xp_coefficients"]]).iloc[0]
         if np.isnan(lab["teff"]):
             notes.append("The spectrum is unlike any training star (white dwarf? quasar? bad data?): not used.")
@@ -123,7 +123,7 @@ def characterize(obs: dict) -> dict:
         p["distance_pc"] = _p(dist, method="given" if obs.get("distance_pc") else "parallax")
 
     # Is it a newborn star? Either the caller says so, or warm dust from a disk shows in the infrared.
-    from astroml import protostars
+    from amateurastro import protostars
     young = bool(obs.get("young"))
     slope = protostars.spectral_index({k: obs[k] for k in protostars.BANDS if obs.get(k) is not None})
     if slope:
@@ -191,7 +191,7 @@ def characterize(obs: dict) -> dict:
             p["mass"] = _p(f.mass, lo, hi, "fit_mass (MIST tracks)")
             age = f.age
     if "mass" not in p and obs.get("phot_g_mean_mag") is not None and obs.get("bp_rp") is not None and obs.get("parallax"):
-        from astroml import masses
+        from amateurastro import masses
         m = masses.predict(pd.DataFrame([{k: obs[k] for k in ("parallax", "phot_g_mean_mag", "bp_rp")}])).iloc[0]
         if not np.isnan(m["mass"]):
             p["mass"] = _p(float(m["mass"]), float(m["mass_lo"]), float(m["mass_hi"]), "ml_photometry")
@@ -225,3 +225,32 @@ def characterize(obs: dict) -> dict:
     else:
         notes.append("Not enough data for a mass: need a spectrum or temperature, plus brightness and distance.")
     return {"params": p, "state": state, "feh": feh, "notes": notes}
+
+
+# Gaia columns that are measurements (not Gaia's own model outputs like FLAME mass), passed to characterize()
+_GAIA_OBS = ("phot_g_mean_mag", "bp_rp", "parallax", "teff", "logg", "mh")
+
+
+def star(name: str | None = None, **known) -> dict:
+    """The library's front door: predict what you can about a star from whatever you know.
+
+    star("Proxima Cen")                    # looks it up: SIMBAD name -> Gaia DR3 measurements
+    star(teff=5772, lum=1.0)               # just numbers (any characterize() key, see its docstring)
+    star("Tau Ceti", mh=-0.5)              # your numbers override the catalogue's
+    """
+    obs = {}
+    if name:
+        from amateurastro import ingest
+        hit = ingest.simbad_lookup([name])
+        if hit.empty:
+            raise ValueError(f"SIMBAD doesn't know {name!r}")
+        gid = hit["gaia_dr3_id"].iloc[0]
+        if pd.isna(gid):
+            raise ValueError(f"{name!r} has no Gaia DR3 counterpart (too bright for Gaia?); pass its numbers instead")
+        row = ingest.gaia_by_id([int(gid)]).iloc[0]
+        obs = {k: float(row[k]) for k in _GAIA_OBS if pd.notna(row.get(k))}
+        obs["source_id"] = str(int(gid))
+    obs.update(known)
+    r = characterize(obs)
+    r["inputs"] = obs
+    return r

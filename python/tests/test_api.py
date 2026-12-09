@@ -4,8 +4,8 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-pytest.importorskip("astroml.stellar_engine", reason="build cpp/ first")
-from astroml import api, db  # noqa: E402
+pytest.importorskip("amateurastro.stellar_engine", reason="build cpp/ first")
+from amateurastro import api, db  # noqa: E402
 
 SUNLIKE, NOMASS, BADPLX, ESTONLY = (4000000000000000001, 4000000000000000002, 4000000000000000003,
                                     4000000000000000004)  # Gaia-like ids
@@ -136,7 +136,7 @@ def test_characterize_any_star(client):
 
 def test_xp_teff_fills_in_for_missing_gaia_params(client, monkeypatch):
     # ESTONLY has no Gaia Teff/L; an XP temperature + G + distance gives a luminosity, so locate() is used.
-    import astroml.api as a
+    import amateurastro.api as a
     seen = {}
     real = a.pipeline.luminosity
     monkeypatch.setattr(a.pipeline, "luminosity", lambda *x: seen.setdefault("args", x) and real(*x))

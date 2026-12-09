@@ -2,8 +2,8 @@ import math
 
 import pandas as pd
 
-from astroml import mist
-from astroml.protostars import BANDS, age_estimate, classify, classify_all, spectral_index, teff_lum
+from amateurastro import mist
+from amateurastro.protostars import BANDS, age_estimate, classify, classify_all, spectral_index, teff_lum
 
 
 def mags_for(alpha):

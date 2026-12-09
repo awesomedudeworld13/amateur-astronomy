@@ -1,4 +1,4 @@
-from astroml.habitability import hz_au, zone
+from amateurastro.habitability import hz_au, zone
 
 
 def test_solar_system():

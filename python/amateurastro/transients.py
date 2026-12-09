@@ -1,8 +1,8 @@
 """Live supernova classifier for ZTF alerts.
 
-    python -m astroml.transients fetch   # ZTF Bright Transient Survey labels + light curves (ALeRCE)
-    python -m astroml.transients train   # light-curve features -> LightGBM, macro-F1 report
-    python -m astroml.transients poll    # classify the last few days of ALeRCE supernova candidates
+    python -m amateurastro.transients fetch   # ZTF Bright Transient Survey labels + light curves (ALeRCE)
+    python -m amateurastro.transients train   # light-curve features -> LightGBM, macro-F1 report
+    python -m amateurastro.transients poll    # classify the last few days of ALeRCE supernova candidates
 
 A supernova's light curve (brightness over days, in ZTF's g and r filters) tells its type:
   Ia    thermonuclear white-dwarf explosions: fast rise (~18 d), quick decline, blue then red
@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from astroml import db
+from amateurastro import db
 
 ROOT = db.ROOT
 LC_DIR = ROOT / "data" / "train" / "bts_lc"

@@ -1,7 +1,7 @@
 """Download MIST v1.2 stellar evolution tracks (MESA models) and shrink them for the C++ engine.
 
-    python -m astroml.mist            # all metallicities (~660 MB download, ~60 MB kept)
-    python -m astroml.mist p0.00      # just solar
+    python -m amateurastro.mist            # all metallicities (~660 MB download, ~60 MB kept)
+    python -m amateurastro.mist p0.00      # just solar
 
 Writes data/mist/feh_<tag>.txt, one block per initial mass:
     TRACK <initial_mass> <n_rows>
@@ -15,7 +15,7 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
-from astroml import db
+from amateurastro import db
 
 URL = "https://mist.science/data/tarballs_v1.2/MIST_v1.2_feh_{tag}_afe_p0.0_vvcrit0.4_EEPS.txz"
 TAGS = ["m1.00", "m0.50", "m0.25", "p0.00", "p0.25", "p0.50"]
@@ -69,7 +69,12 @@ def fetch(tag: str) -> Path:
 def engine():
     """The C++ engine with all downloaded tracks loaded (once per process, ~1 s).
     Build it first: see cpp/CMakeLists.txt or the README."""
-    from astroml import stellar_engine
+    from amateurastro import stellar_engine
+    if not any(OUT.glob("feh_*.txt")):  # first use after pip install: get the tracks
+        # note: pulls ~660 MB from mist.science; host the shrunk 60 MB set on a GitHub release once public
+        print("First run: downloading MIST stellar tracks (one time, a few minutes) ...", flush=True)
+        for t in TAGS:
+            fetch(t)
     return stellar_engine.Engine(str(OUT))
 
 

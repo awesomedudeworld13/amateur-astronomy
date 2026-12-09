@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
-/** Client for the local Python API (python -m astroml.api). All calls are async: they never block the UI. */
+/** Client for the local Python API (python -m amateurastro.api). All calls are async: they never block the UI. */
 public final class Api {
 
     // JSON uses snake_case (source_id); the records use camelCase (sourceId). Gson maps between them,
@@ -39,7 +39,7 @@ public final class Api {
     public record Star(String sourceId, double ra, double dec, Double distancePc,
                        Double photGMeanMag, Double bpRp, Double teff, Double lum, Double mass, Double radius,
                        Double mh, Double age, Double x, Double y, Double z,
-                       // ML mass estimate (python/astroml/masses.py), for stars Gaia has no mass for:
+                       // ML mass estimate (python/amateurastro/masses.py), for stars Gaia has no mass for:
                        Double massEst, Double massEstLo, Double massEstHi, String massMethod,
                        // only on /stars/{id}:
                        List<Planet> planets, Simbad simbad, State state, String stateNote,
@@ -62,7 +62,7 @@ public final class Api {
     public record Risk(String sourceId, String name, Double distancePc, double mass, double massLo, double massHi,
                        String phaseName, double lifeUsed, double timeLeftYr, double timeLeftLo, double timeLeftHi) {}
 
-    /** A ZTF transient classified by python/astroml/transients.py (GET /transients). */
+    /** A ZTF transient classified by python/amateurastro/transients.py (GET /transients). */
     public record Transient(String oid, Double ra, Double dec, Double firstMjd, Double lastMjd, Integer nDet,
                             Double peakMag, String cls, Double prob, Map<String, Double> probs,
                             String alerceClass, Double alerceProb) {}

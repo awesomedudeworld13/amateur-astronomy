@@ -2,8 +2,8 @@ import math
 
 import pytest
 
-pytest.importorskip("astroml.stellar_engine", reason="build cpp/ first")
-from astroml import risk  # noqa: E402
+pytest.importorskip("amateurastro.stellar_engine", reason="build cpp/ first")
+from amateurastro import risk  # noqa: E402
 
 
 def test_spectral_types():
@@ -30,7 +30,7 @@ def test_risk_endpoint(tmp_path, monkeypatch):
     import pandas as pd
     from fastapi.testclient import TestClient
 
-    from astroml import api, db
+    from amateurastro import api, db
     path = tmp_path / "r.db"
     con = db.connect(path)
     db.upsert(con, "stars", pd.DataFrame([dict(source_id=-27989, ra=88.8, dec=7.4, distance_pc=131.0,

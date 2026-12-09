@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from astroml import db, ingest
+from amateurastro import db, ingest
 
 PROXIMA = 5853498713190525696
 
@@ -56,7 +56,7 @@ def test_exoplanets(tmp_path):
 
 
 def test_hr_sample_widens_random_cut_until_enough_stars(monkeypatch):
-    from astroml import ingest
+    from amateurastro import ingest
     cuts = []
 
     def fake(where, limit):  # pretend 1 in 1000 sources qualifies

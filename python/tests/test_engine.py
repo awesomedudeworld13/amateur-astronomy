@@ -1,8 +1,8 @@
 import pytest
 
-from astroml import mist
+from amateurastro import mist
 
-stellar_engine = pytest.importorskip("astroml.stellar_engine", reason="build cpp/ first")
+stellar_engine = pytest.importorskip("amateurastro.stellar_engine", reason="build cpp/ first")
 
 
 def test_sun_and_one_myr_sim():

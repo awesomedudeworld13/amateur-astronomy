@@ -1,16 +1,16 @@
 """Pull star data from ESA Gaia, NASA Exoplanet Archive and SIMBAD into the local cache.
 
-    python -m astroml.ingest nearby 20             # Gaia stars within 20 pc
-    python -m astroml.ingest cone 83.82 -5.39 0.5  # Gaia stars in a 0.5 deg circle (Orion Nebula)
-    python -m astroml.ingest exoplanets            # every confirmed planet
-    python -m astroml.ingest simbad "Proxima Cen" "Vega"
+    python -m amateurastro.ingest nearby 20             # Gaia stars within 20 pc
+    python -m amateurastro.ingest cone 83.82 -5.39 0.5  # Gaia stars in a 0.5 deg circle (Orion Nebula)
+    python -m amateurastro.ingest exoplanets            # every confirmed planet
+    python -m amateurastro.ingest simbad "Proxima Cen" "Vega"
 """
 import argparse
 import time
 
 import pandas as pd
 
-from astroml import db
+from amateurastro import db
 
 GAIA_COLS = """g.source_id, g.ra, g.dec, g.parallax, 1000.0 / g.parallax AS distance_pc,
     g.pmra, g.pmdec, g.radial_velocity, g.phot_g_mean_mag, g.bp_rp,
@@ -144,7 +144,7 @@ def simbad_lookup(names) -> pd.DataFrame:
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="astroml.ingest")
+    p = argparse.ArgumentParser(prog="amateurastro.ingest")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("nearby").add_argument("max_pc", type=float)
     c = sub.add_parser("cone")

@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from astroml import transients as t
+from amateurastro import transients as t
 
 
 def _lc(rise=15, decline=0.05, g_minus_r=0.0, days=80):
@@ -34,7 +34,7 @@ def test_classify_and_endpoint(tmp_path, monkeypatch):
     import lightgbm as lgb
     from fastapi.testclient import TestClient
 
-    from astroml import api, db
+    from amateurastro import api, db
     # tiny model: fast decliners are "Ia", slow ones "II"
     rows = [t.features(_lc(decline=d)) for d in [0.05] * 30 + [0.005] * 30]
     m = lgb.LGBMClassifier(n_estimators=20, min_child_samples=5, verbose=-1)

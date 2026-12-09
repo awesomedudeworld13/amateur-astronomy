@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 pytest.importorskip("torch")
-from astroml import xp  # noqa: E402
+from amateurastro import xp  # noqa: E402
 
 
 LAM_NM = np.arange(336, 1021, 6)  # any fixed-length vector works; the real input is 110 coefficients

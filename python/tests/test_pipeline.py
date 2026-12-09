@@ -1,4 +1,4 @@
-from astroml.pipeline import characterize
+from amateurastro.pipeline import characterize
 
 SUN = {"teff": 5772, "phot_g_mean_mag": 4.67, "distance_pc": 10}  # the Sun seen from 10 pc
 
@@ -37,7 +37,7 @@ def test_young_star_gets_pre_main_sequence_age():
 def test_disk_in_infrared_means_young():
     # magnitudes with spectral index -1 (a Class II disk), as in test_protostars.mags_for
     import math
-    from astroml.protostars import BANDS
+    from amateurastro.protostars import BANDS
     disk = {k: -2.5 * math.log10(w ** 0 / z) for k, (w, z) in BANDS.items()}
     r = characterize({**BP_TAU, **disk})
     assert "Class II" in r["params"]["ir_slope"]["method"] and r["state"].phase == -1
@@ -74,3 +74,10 @@ def test_given_luminosity_radius_bars_from_teff_only():
     p = characterize({"teff": 5772, "lum": 1.0, "teff_err": 100})["params"]
     assert p["lum"]["lo"] is None  # a given value keeps no invented error
     assert p["radius"]["lo"] < 1.0 < p["radius"]["hi"]
+
+
+def test_star_front_door_with_numbers():
+    import amateurastro
+    r = amateurastro.star(teff=5772, lum=1.0)
+    assert r["inputs"] == {"teff": 5772, "lum": 1.0}
+    assert 0.9 < r["params"]["mass"]["value"] < 1.1

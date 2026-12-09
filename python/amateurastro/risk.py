@@ -1,7 +1,7 @@
 """Supernova progenitor risk: which massive stars are closest to core collapse?
 
-    python -m astroml.risk fetch    # luminous stars: Hipparcos (too bright for Gaia) + Gaia to 2 kpc
-    python -m astroml.risk update   # score every candidate -> risk table (GET /risk reads it)
+    python -m amateurastro.risk fetch    # luminous stars: Hipparcos (too bright for Gaia) + Gaia to 2 kpc
+    python -m amateurastro.risk update   # score every candidate -> risk table (GET /risk reads it)
 
 A star needs about 8 M_sun or more to end as a core-collapse supernova. For each candidate:
   Teff + luminosity -> fit_mass (MIST tracks) -> mass and where it is in its life (locate)
@@ -16,7 +16,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from astroml import db, ingest, mist
+from amateurastro import db, ingest, mist
 
 MIN_MASS = 8.0
 VIZIER_SERVER = "vizier.cfa.harvard.edu"

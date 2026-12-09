@@ -225,7 +225,7 @@ public final class MainApp extends Application {
                 c.getValue().distancePc() == null ? "" : fmt("%.0f", c.getValue().distancePc())));
         riskTable.getColumns().addAll(List.of(name, mass, phase, used, left, dist));
         riskTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
-        riskTable.setPlaceholder(new Label("No candidates yet: run  python -m astroml.risk fetch  then  update"));
+        riskTable.setPlaceholder(new Label("No candidates yet: run  python -m amateurastro.risk fetch  then  update"));
         riskTable.getSelectionModel().selectedItemProperty().addListener((o, a, r) -> {
             if (r != null) select(r.sourceId());
         });
@@ -247,7 +247,7 @@ public final class MainApp extends Application {
     private Node transientsPane() {
         Label note = wrapped("New ZTF supernova candidates (last 30 days), typed from their light curves by our"
                 + " classifier; ALeRCE's own guess alongside. Double-click a row to open its page on alerce.online."
-                + " Refresh: python -m astroml.transients poll");
+                + " Refresh: python -m amateurastro.transients poll");
         note.setPadding(new Insets(6));
         double nowMjd = System.currentTimeMillis() / 86_400_000.0 + 40_587;  // Unix epoch = MJD 40587
         TableColumn<Api.Transient, String> oid = new TableColumn<>("ZTF object");
@@ -265,7 +265,7 @@ public final class MainApp extends Application {
         age.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(fmt("%.1f d ago", nowMjd - c.getValue().firstMjd())));
         trTable.getColumns().addAll(List.of(oid, cls, alerce, peak, nDet, age));
         trTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
-        trTable.setPlaceholder(new Label("Nothing yet: run  python -m astroml.transients poll"));
+        trTable.setPlaceholder(new Label("Nothing yet: run  python -m amateurastro.transients poll"));
         trTable.setRowFactory(tv -> {
             TableRow<Api.Transient> row = new TableRow<>();
             row.setOnMouseClicked(e -> {
@@ -408,7 +408,7 @@ public final class MainApp extends Application {
         details.getChildren().addAll(controls, timeSlider, simLabel);
     }
 
-    /** Chemistry from the star's spectrum (python/astroml/xp.py), if we have it. */
+    /** Chemistry from the star's spectrum (python/amateurastro/xp.py), if we have it. */
     private void addComposition(Star s) {
         if (s.params() == null) return;
         String[][] shown = {{"teff", "Temperature (spectrum)", "%,.0f K"}, {"logg", "Surface gravity log g", "%.2f"},

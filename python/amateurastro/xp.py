@@ -1,8 +1,8 @@
 """Stellar labels and chemical composition from Gaia XP spectra.
 
-    python -m astroml.xp fetch_bulk 10   # APOGEE labels + XP spectra from ESA's bulk files (~18 GB, streamed)
-    python -m astroml.xp train           # PyTorch network: spectrum -> Teff, logg, [M/H], [alpha/M], [X/Fe]
-    python -m astroml.xp apply           # labels for every cached star with an XP spectrum -> star_params
+    python -m amateurastro.xp fetch_bulk 10   # APOGEE labels + XP spectra from ESA's bulk files (~18 GB, streamed)
+    python -m amateurastro.xp train           # PyTorch network: spectrum -> Teff, logg, [M/H], [alpha/M], [X/Fe]
+    python -m amateurastro.xp apply           # labels for every cached star with an XP spectrum -> star_params
 
 Gaia XP spectra: every star brighter than G = 17.65 has a low-resolution spectrum from Gaia's blue
 (BP) and red (RP) prisms, 336-1020 nm. Gaia stores each one as 55 + 55 coefficients of smooth basis
@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from astroml import db
+from amateurastro import db
 
 ROOT = db.ROOT
 BULK_PARTS = ROOT / "data" / "train" / "xp_bulk"
@@ -75,7 +75,7 @@ def _coefficients(bp, rp) -> list:
 
 def xp_continuous(ids) -> pd.DataFrame:
     """XP coefficients for up to 5000 source_ids from Gaia's DataLink service (for apply / new stars)."""
-    from astroml.ingest import gaia
+    from amateurastro.ingest import gaia
     Gaia = gaia()
     tries = 10  # DataLink can be down for hours: back off up to 10 min
     for attempt in range(tries):
@@ -338,7 +338,7 @@ def predict(xp) -> pd.DataFrame:
 
 
 def apply():
-    from astroml import db
+    from amateurastro import db
     con = db.connect()
     ids = [r[0] for r in con.execute("SELECT source_id FROM stars WHERE source_id > 0 AND phot_g_mean_mag < 17.65")]
     rows = []

@@ -1,8 +1,8 @@
 """Mass estimates for stars Gaia has no mass for (most nearby red dwarfs, Proxima included).
 
-    python -m astroml.masses fetch   # ~1 GB-free: Gaia stars within 100 pc + 2MASS Ks -> data/train/
-    python -m astroml.masses train   # label, train, print accuracy -> models/mass_*.txt
-    python -m astroml.masses apply   # estimate every cached star -> mass_estimates table
+    python -m amateurastro.masses fetch   # ~1 GB-free: Gaia stars within 100 pc + 2MASS Ks -> data/train/
+    python -m amateurastro.masses train   # label, train, print accuracy -> models/mass_*.txt
+    python -m amateurastro.masses apply   # estimate every cached star -> mass_estimates table
 
 Labels ("true" masses to learn from), best source first:
   1. M dwarfs: Mann et al. 2019 infrared mass-luminosity relation (2MASS Ks; ~2-3% accurate).
@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from astroml import db, mist
+from amateurastro import db, mist
 
 ROOT = db.ROOT
 TRAIN = ROOT / "data" / "train" / "gaia_100pc.parquet"
@@ -42,7 +42,7 @@ def mann_mass(abs_ks):
 def fetch(max_pc: float = 100):
     """Download the training sample: well-measured Gaia stars within max_pc, with 2MASS where matched."""
     import time
-    from astroml.ingest import gaia
+    from amateurastro.ingest import gaia
     Gaia = gaia()
     def run(q):
         for attempt in range(3):
@@ -104,7 +104,7 @@ def label(df: pd.DataFrame, X: pd.DataFrame) -> pd.DataFrame:
     print(f"fitting MIST tracks for {len(idx)} stars...", flush=True)
     teff, lum = df["teff"].to_numpy(), df["lum"].to_numpy()
     mh = df["mh"].fillna(0.0).to_numpy()
-    from astroml.pipeline import FIT_SIG_LOGL, FIT_SIG_LOGT  # calibrated on eclipsing binaries
+    from amateurastro.pipeline import FIT_SIG_LOGL, FIT_SIG_LOGT  # calibrated on eclipsing binaries
     for n, i in enumerate(idx):
         f = eng.fit_mass(float(mh[i]), math.log10(teff[i]), math.log10(lum[i]), FIT_SIG_LOGT, FIT_SIG_LOGL)
         if f.ok:

@@ -1,6 +1,6 @@
 """Protostar classes from infrared light, and ages from the C++ engine.
 
-    python -m astroml.protostars   # fetch Gaia young-star candidates within 500 pc, classify, store
+    python -m amateurastro.protostars   # fetch Gaia young-star candidates within 500 pc, classify, store
 
 A newborn star sits inside a disk and envelope of warm dust, which glows in the infrared. How the
 glow changes from 2 to 22 microns (the "spectral index", alpha) shows how much dust is left:
@@ -36,7 +36,7 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
-from astroml import db, mist
+from amateurastro import db, mist
 
 # column -> (wavelength in microns, flux of a magnitude-0 source in Jy): 2MASS Ks and the four WISE bands
 BANDS = {"ks_m": (2.159, 666.7), "w1mpro": (3.353, 309.54), "w2mpro": (4.603, 171.79),
@@ -200,7 +200,7 @@ def _fetch_slice(lo: float, hi: float) -> pd.DataFrame:
 
 
 def _query(q: str) -> pd.DataFrame:
-    from astroml.ingest import gaia
+    from amateurastro.ingest import gaia
     Gaia = gaia()  # logged in when .env has an account: bigger quotas, longer job limits
     for attempt in range(8):  # the archive often answers HTTP 500
         try:

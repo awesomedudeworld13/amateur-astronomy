@@ -1,13 +1,13 @@
 """Habitable zone: the range of orbit distances where a rocky planet could keep liquid water.
 
-    python -m astroml.habitability   # list cached planets orbiting inside their star's zone
+    python -m amateurastro.habitability   # list cached planets orbiting inside their star's zone
 
 Limits from Kopparapu et al. 2014 (conservative zone, 1 Earth-mass planet):
 - inner edge, "runaway greenhouse": any closer and the oceans boil away;
 - outer edge, "maximum greenhouse": any farther and even a thick CO2 sky can't stop freezing.
 A cooler star's redder light heats a planet more efficiently, so the limits depend on Teff too.
 """
-from astroml import db
+from amateurastro import db
 
 # (sunlight at the edge for a Sun-like star, then polynomial terms in Teff - 5780 K)
 INNER = (1.107, 1.332e-4, 1.580e-8, -8.308e-12, -1.931e-15)

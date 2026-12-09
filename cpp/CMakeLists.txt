@@ -11,10 +11,12 @@ endif()
 add_library(engine STATIC src/stellar_engine.cpp)
 target_include_directories(engine PUBLIC include)
 
-enable_testing()
-add_executable(test_engine tests/test_engine.cpp)
-target_link_libraries(test_engine PRIVATE engine)
-add_test(NAME engine COMMAND test_engine ${CMAKE_CURRENT_SOURCE_DIR}/../data/mist)
+if(NOT SKBUILD)  # the physics tests need the repo's data/mist, so only in a repo build
+  enable_testing()
+  add_executable(test_engine tests/test_engine.cpp)
+  target_link_libraries(test_engine PRIVATE engine)
+  add_test(NAME engine COMMAND test_engine ${CMAKE_CURRENT_SOURCE_DIR}/../data/mist)
+endif()
 
 # Python module. Uses the repo's .venv Python, and asks it where pip installed pybind11,
 # so no paths need passing in from VS Code or the command line.
@@ -31,7 +33,11 @@ set(PYBIND11_FINDPYTHON ON)
 find_package(pybind11 CONFIG REQUIRED)
 pybind11_add_module(stellar_engine bindings.cpp)
 target_link_libraries(stellar_engine PRIVATE engine)
-# Only the optimized Release .pyd goes next to astroml/*.py (a Debug one loads tracks ~10x slower);
+# Only the optimized Release .pyd goes next to amateurastro/*.py (a Debug one loads tracks ~10x slower);
 # Debug builds of the module stay in cpp/build/Debug.
 set_target_properties(stellar_engine PROPERTIES
-  LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../python/astroml")
+  LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../python/amateurastro")
+# pip install (scikit-build-core sets SKBUILD): put the module inside the installed package.
+if(SKBUILD)
+  install(TARGETS stellar_engine DESTINATION ${SKBUILD_PROJECT_NAME})
+endif()
