@@ -26,7 +26,7 @@ BULK_PARTS = ROOT / "data" / "train" / "xp_bulk"
 TMP = ROOT / "data" / "tmp"
 TRAIN = ROOT / "data" / "train" / "xp_apogee.parquet"
 VIZIER_SERVER = "vizier.cfa.harvard.edu"  # CDS's own VizieR returns 404 (like SIMBAD did)
-BATCH = 500  # Gaia DataLink allows 5000 per request, but big ones get dropped when it is busy
+BATCH = 50  # Gaia DataLink refuses more than 50 source ids per request (since 2026-12-08)
 N_COEF = 55  # per prism
 BULK_LIST = "https://gaia-dr4.eu-1.cdn77-storage.com/"  # ESA's bulk-download storage (listing API)
 BULK_URL = "https://cdn.gea.esac.esa.int/"
@@ -189,7 +189,7 @@ def fetch_rare(batch: int = BATCH):
     print(f"{len(rare)} rare APOGEE stars, {len(ids)} not yet in training", flush=True)
     BULK_PARTS.mkdir(parents=True, exist_ok=True)
     for k in range(0, len(ids), batch):
-        out = BULK_PARTS / f"rare_{k // batch:03d}.parquet"
+        out = BULK_PARTS / f"rare_b{batch}_{k // batch:05d}.parquet"  # batch size in the name: resume-safe
         if out.exists():  # resumable
             continue
         xp_continuous(ids[k:k + batch]).to_parquet(out)

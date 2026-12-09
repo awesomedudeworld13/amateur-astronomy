@@ -89,3 +89,9 @@ def test_dust_correction_brightens_the_star():
     plain = pipeline.characterize(base)["params"]["lum"]["value"]
     dusty = pipeline.characterize({**base, "a_g": 1.0})["params"]["lum"]["value"]
     assert abs(dusty / plain - 10 ** 0.4) < 1e-6  # 1 mag of dust = 2.5x the light
+
+
+def test_red_dwarf_mass_from_mann_relation():
+    # Barnard's star: Ks 4.524, parallax 546.98 mas; measured mass 0.162 M_sun
+    m = characterize({"ks_m": 4.524, "parallax": 546.98, "bp_rp": 2.83, "phot_g_mean_mag": 8.19})["params"]["mass"]
+    assert m["method"].startswith("Mann") and m["lo"] < 0.162 < m["hi"]

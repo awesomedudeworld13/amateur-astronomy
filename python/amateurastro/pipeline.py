@@ -70,6 +70,7 @@ def _p(value, lo=None, hi=None, method=None):
 FIT_SIG_LOGT = 0.02   # dex, ~5% in Teff
 FIT_SIG_LOGL = 0.03   # dex, ~7% in L
 MASS_FLOOR = 0.03     # dex, ~7%: how far the tracks themselves can be off; added to the mass range
+MANN_ERR = 0.03  # Mann et al. 2019: 2-3% mass scatter for M dwarfs
 
 
 def _log_sigma(param) -> float:
@@ -183,6 +184,16 @@ def characterize(obs: dict) -> dict:
         else:
             notes.append("Marked young, but it sits on the main sequence or far from the young-star tracks: "
                          "treated as an ordinary star.")
+    # Red dwarfs: Mann et al. 2019 calibrated mass against infrared brightness (2MASS Ks) on real binary
+    # orbits, good to ~2-3%. The MIST tracks run ~11% low below 0.6 M_sun, so this wins when Ks is known.
+    ks = obs.get("ks_m")
+    red = (obs.get("bp_rp") or 0) > 1.6 or ("teff" in p and p["teff"]["value"] < 4000)
+    if "mass" not in p and not young and ks is not None and dist and red:
+        from amateurastro import masses
+        abs_ks = ks - 5 * math.log10(dist / 10)
+        if 4.5 < abs_ks < 11:  # the relation's calibrated range (about 0.08-0.7 M_sun)
+            m = float(masses.mann_mass(abs_ks))
+            p["mass"] = _p(m, m * (1 - MANN_ERR), m * (1 + MANN_ERR), "Mann 2019 (M_Ks)")
     if "mass" not in p and "teff" in p and "lum" in p:
         s_t = math.hypot(FIT_SIG_LOGT, _log_sigma(p["teff"]))  # the star's own errors add to the model's
         s_l = math.hypot(FIT_SIG_LOGL, _log_sigma(p["lum"]))
