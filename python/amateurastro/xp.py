@@ -75,8 +75,8 @@ def _coefficients(bp, rp) -> list:
 
 def xp_continuous(ids) -> pd.DataFrame:
     """XP coefficients for up to 5000 source_ids from Gaia's DataLink service (for apply / new stars)."""
-    from amateurastro.ingest import gaia
-    Gaia = gaia()
+    from amateurastro import ingest
+    Gaia = ingest.gaia()
     tries = 10  # DataLink can be down for hours: back off up to 10 min
     for attempt in range(tries):
         try:
@@ -89,6 +89,9 @@ def xp_continuous(ids) -> pd.DataFrame:
             wait = min(600, 30 * 2 ** attempt)
             print(f"  failed ({str(e)[:80].strip()}), retrying in {wait}s", flush=True)
             time.sleep(wait)
+            if "401" in str(e):  # the login session expired mid-run: log in again
+                ingest._gaia_ready = False
+                Gaia = ingest.gaia()
     rows = []
     for tables in res.values():
         for t in tables:
