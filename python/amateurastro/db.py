@@ -19,6 +19,21 @@ def _home() -> Path:
 ROOT = _home()
 DB_PATH = ROOT / "data" / "astro.db"
 
+# Trained models and shrunk MIST tracks, published as GitHub release files (same file names).
+ASSETS_URL = "https://github.com/awesomedudeworld13/astro-ml-lab/releases/download/data-v1/"
+
+
+def asset(p: Path) -> Path:
+    """A model/track file (e.g. ROOT / "models" / "mass_mid.txt"), downloaded on first use."""
+    import urllib.request
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        print(f"First use: downloading {p.name} ...", flush=True)
+        tmp = p.with_name(p.name + ".part")
+        urllib.request.urlretrieve(ASSETS_URL + p.name, tmp)
+        tmp.replace(p)  # only a complete file gets the real name
+    return p
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS stars (          -- Gaia DR3 gaia_source + astrophysical_parameters
     source_id       INTEGER PRIMARY KEY,

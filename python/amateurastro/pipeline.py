@@ -192,9 +192,13 @@ def characterize(obs: dict) -> dict:
             age = f.age
     if "mass" not in p and obs.get("phot_g_mean_mag") is not None and obs.get("bp_rp") is not None and obs.get("parallax"):
         from amateurastro import masses
-        m = masses.predict(pd.DataFrame([{k: obs[k] for k in ("parallax", "phot_g_mean_mag", "bp_rp")}])).iloc[0]
-        if not np.isnan(m["mass"]):
-            p["mass"] = _p(float(m["mass"]), float(m["mass_lo"]), float(m["mass_hi"]), "ml_photometry")
+        try:
+            m = masses.predict(pd.DataFrame([{k: obs[k] for k in ("parallax", "phot_g_mean_mag", "bp_rp")}])).iloc[0]
+        except OSError as e:  # model file missing and couldn't be downloaded
+            notes.append(f"Mass model unavailable ({e}); skipped the photometric mass.")
+        else:
+            if not np.isnan(m["mass"]):
+                p["mass"] = _p(float(m["mass"]), float(m["mass_lo"]), float(m["mass_hi"]), "ml_photometry")
 
     state = None
     if "mass" in p:

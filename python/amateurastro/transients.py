@@ -217,7 +217,7 @@ def train():
 def classify(lcs: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """{oid: light curve} -> class, probability and all class probabilities per object."""
     import lightgbm as lgb
-    booster = lgb.Booster(model_file=str(MODEL))
+    booster = lgb.Booster(model_file=str(db.asset(MODEL)))
     oids = list(lcs)
     P = booster.predict(_matrix([features(lcs[o]) for o in oids]))
     if P.ndim == 1:  # a 2-class model returns only P(class 1)

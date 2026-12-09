@@ -33,10 +33,21 @@ The app does not call C++ directly: **app → API (Python) → engine (C++)**. S
 
 The Gaia archive often answers `Error 500` to `masses fetch`; `train` and `apply` only work after a fetch succeeds.
 
+## Use it as a Python library
+```powershell
+pip install "git+https://github.com/awesomedudeworld13/astro-ml-lab"   # builds the C++ engine (needs a C++ compiler); later: pip install amateurastro
+```
+```python
+import amateurastro as amast
+amast.star("Proxima Cen")          # by name: SIMBAD + Gaia DR3 (needs internet)
+amast.star(teff=5772, lum=1.0)     # by numbers (any key of pipeline.characterize)
+```
+Extras: `[xp]` (spectrum model, torch), `[server]` (REST API), `[transients]`, `[all]`. Data lives in `~/.amateurastro` (or `$AMATEURASTRO_HOME`). Tracks and models download on first use from the `data-v1` GitHub release, which needs the repo to be public.
+
 ## Setup (new PC only)
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python -m pip install -e "python[dev]" pybind11
+.\.venv\Scripts\python -m pip install -e ".[dev]" pybind11 -Cwheel.cmake=false   # skip CMake: Ctrl+Shift+B builds the engine
 .\.venv\Scripts\python -m amateurastro.mist          # MIST evolution tracks, ~660 MB download, 90 MB kept
 ```
 Build the C++ engine: in VS Code, press **Ctrl+Shift+B**, which runs the "build engine (C++)" task. It configures, builds, runs ctest, and puts `stellar_engine.*.pyd` into `python/amateurastro/`.

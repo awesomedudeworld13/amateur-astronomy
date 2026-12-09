@@ -317,7 +317,7 @@ def predict(xp) -> pd.DataFrame:
     Spectra unlike anything in training (white dwarfs, quasars...) get NaN, not a guess."""
     import torch
     from scipy.spatial import cKDTree
-    m = torch.load(MODEL, weights_only=False)
+    m = torch.load(db.asset(MODEL), weights_only=False)
     net = _net(len(m["x_mu"]), len(m["names"]))
     net.load_state_dict(m["state"])
     net.eval()

@@ -188,12 +188,12 @@ def predict(df: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame(index=df.index, columns=["mass", "mass_lo", "mass_hi"], dtype=float)
     ok = X["abs_g"].notna() & X["bp_rp"].notna() & np.isfinite(X["abs_g"])
     if ok.any():
-        support = cKDTree(np.load(MODELS / "mass_support.npy"))
+        support = cKDTree(np.load(db.asset(MODELS / "mass_support.npy")))
         dist, _ = support.query(X.loc[ok, ["abs_g", "bp_rp"]].to_numpy(), k=1)
         ok.loc[ok] = dist < 0.15  # within 0.15 mag of real labeled stars on the colour-magnitude diagram
     if ok.any():
         for k, col in (("mid", "mass"), ("lo", "mass_lo"), ("hi", "mass_hi")):
-            booster = lgb.Booster(model_file=str(MODELS / f"mass_{k}.txt"))
+            booster = lgb.Booster(model_file=str(db.asset(MODELS / f"mass_{k}.txt")))
             out.loc[ok, col] = 10 ** booster.predict(X.loc[ok, FEATURES])
     # quantile models can cross slightly; keep lo <= mass <= hi
     out["mass_lo"] = np.fmin(out["mass_lo"], out["mass"])

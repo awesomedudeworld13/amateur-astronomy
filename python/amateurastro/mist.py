@@ -71,10 +71,11 @@ def engine():
     Build it first: see cpp/CMakeLists.txt or the README."""
     from amateurastro import stellar_engine
     if not any(OUT.glob("feh_*.txt")):  # first use after pip install: get the tracks
-        # note: pulls ~660 MB from mist.science; host the shrunk 60 MB set on a GitHub release once public
-        print("First run: downloading MIST stellar tracks (one time, a few minutes) ...", flush=True)
         for t in TAGS:
-            fetch(t)
+            try:
+                db.asset(OUT / f"feh_{t}.txt")  # our shrunk copy: 89 MB in all
+            except Exception:
+                fetch(t)  # fall back to mist.science (~660 MB, shrunk here)
     return stellar_engine.Engine(str(OUT))
 
 

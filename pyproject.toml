@@ -1,0 +1,29 @@
+# pip install .  builds the C++ engine (cpp/) with CMake and packages python/amateurastro.
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "amateurastro"
+version = "0.1.0"
+description = "Predict a star's mass, age, composition and life story from whatever you know about it"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["numpy", "pandas>=2.2", "scipy", "astroquery>=0.4.12", "requests", "pyarrow", "lightgbm"]
+
+[project.optional-dependencies]
+xp = ["torch"]                                   # reading Gaia XP spectra
+server = ["fastapi>=0.115", "uvicorn>=0.30"]     # the REST API the Java app talks to
+transients = ["alerce", "scikit-learn"]          # live supernova classifier
+all = ["amateurastro[xp,server,transients]"]
+dev = ["amateurastro[all]", "pytest", "httpx"]
+
+[tool.scikit-build]
+cmake.source-dir = "cpp"
+wheel.packages = ["python/amateurastro"]
+sdist.include = ["cpp", "python/amateurastro", "README.md", "pyproject.toml"]
+sdist.exclude = ["*"]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+markers = ["live: hits real NASA/ESA/CDS services (needs internet)"]

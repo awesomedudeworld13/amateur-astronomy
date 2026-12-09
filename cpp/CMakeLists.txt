@@ -33,11 +33,12 @@ set(PYBIND11_FINDPYTHON ON)
 find_package(pybind11 CONFIG REQUIRED)
 pybind11_add_module(stellar_engine bindings.cpp)
 target_link_libraries(stellar_engine PRIVATE engine)
-# Only the optimized Release .pyd goes next to amateurastro/*.py (a Debug one loads tracks ~10x slower);
-# Debug builds of the module stay in cpp/build/Debug.
-set_target_properties(stellar_engine PROPERTIES
-  LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../python/amateurastro")
-# pip install (scikit-build-core sets SKBUILD): put the module inside the installed package.
 if(SKBUILD)
+  # pip install (scikit-build-core sets SKBUILD): put the module inside the installed package.
   install(TARGETS stellar_engine DESTINATION ${SKBUILD_PROJECT_NAME})
+else()
+  # Repo build: only the optimized Release .pyd goes next to amateurastro/*.py (a Debug one loads
+  # tracks ~10x slower); Debug builds of the module stay in cpp/build/Debug.
+  set_target_properties(stellar_engine PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/../python/amateurastro")
 endif()
