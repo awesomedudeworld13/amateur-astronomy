@@ -27,7 +27,7 @@ STAR_SELECT = ("SELECT " + ", ".join(f"s.{c.strip()}" for c in STAR_COLS.split("
                "ON e.source_id = s.source_id AND e.param = 'mass' AND e.method = 'ml_photometry'")
 ASSUMED_AGE_YR = 5e9  # typical Milky Way disk star, used only when a low-mass star's age is unknown
 
-app = FastAPI(title="astro-ml-lab")
+app = FastAPI(title="amateurastro")
 
 
 def get_con():

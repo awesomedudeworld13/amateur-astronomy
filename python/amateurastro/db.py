@@ -20,7 +20,7 @@ ROOT = _home()
 DB_PATH = ROOT / "data" / "astro.db"
 
 # Trained models and shrunk MIST tracks, published as GitHub release files (same file names).
-ASSETS_URL = "https://github.com/awesomedudeworld13/astro-ml-lab/releases/download/data-v1/"
+ASSETS_URL = "https://github.com/awesomedudeworld13/amateur-astronomy/releases/download/data-v1/"
 
 
 def asset(p: Path) -> Path:

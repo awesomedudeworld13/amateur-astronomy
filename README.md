@@ -15,7 +15,7 @@ Every value comes back with a 16-84% range and the method that produced it, plus
 ## Install
 
 ```
-pip install "git+https://github.com/awesomedudeworld13/astro-ml-lab"
+pip install "git+https://github.com/awesomedudeworld13/amateur-astronomy"
 ```
 
 This compiles a small C++ engine, so you need a C++ compiler (Visual Studio Build Tools on Windows, Xcode tools on macOS, gcc on Linux). Optional extras: `[xp]` for the Gaia spectrum model (pulls in PyTorch), `[server]` for the REST API, `[transients]` for the live supernova classifier, or `[all]`.

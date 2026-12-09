@@ -100,7 +100,7 @@ public final class MainApp extends Application {
         // Fit the screen: 85% of the usable area (excludes the taskbar), centered. A fixed size
         // was bigger than the screen at 150% display scaling and covered the taskbar.
         Rectangle2D screen = Screen.getPrimary().getVisualBounds();
-        stage.setTitle("astro-ml-lab");
+        stage.setTitle("amateurastro");
         stage.setScene(new Scene(root, screen.getWidth() * 0.85, screen.getHeight() * 0.85));
         stage.setMinWidth(900);
         stage.setMinHeight(600);

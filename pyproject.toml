@@ -31,7 +31,7 @@ all = ["amateurastro[xp,server,transients]"]
 dev = ["amateurastro[all]", "pytest", "httpx"]
 
 [project.urls]
-Homepage = "https://github.com/awesomedudeworld13/astro-ml-lab"
+Homepage = "https://github.com/awesomedudeworld13/amateur-astronomy"
 
 [tool.scikit-build]
 cmake.source-dir = "cpp"
