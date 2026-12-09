@@ -25,3 +25,6 @@ java/**/build/
 .obsidian/
 Thumbs.db
 *.egg-info/
+
+# java build output (Gradle/VS Code)
+java/bin/

@@ -21,8 +21,8 @@ dev = ["amateurastro[all]", "pytest", "httpx"]
 [tool.scikit-build]
 cmake.source-dir = "cpp"
 wheel.packages = ["python/amateurastro"]
-sdist.include = ["cpp", "python/amateurastro", "README.md", "pyproject.toml"]
-sdist.exclude = ["*"]
+# the sdist already skips .gitignore'd files (data/, models/, cpp/build/); also leave out the app and notes
+sdist.exclude = ["java", ".vscode", "python/tests", "*.md", "!README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]
