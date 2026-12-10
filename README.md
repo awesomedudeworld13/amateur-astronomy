@@ -17,7 +17,18 @@ Luminosity: 0.00214 x the Sun  [from: brightness + distance]
 Radius: 0.193 x the Sun  [from: temperature + luminosity]
 Mass: 0.12 x the Sun, likely 0.113 to 0.126  [from: machine-learning model (brightness + color)]
 Life stage: main sequence, about 5 billion years old
-Next: red giant branch in about 2.21 trillion years
+Next: the end of its hydrogen (it never becomes a red giant: it heats up, then fades to a white dwarf) in about 2.21 trillion years
+Spectral type: M6V (main-sequence dwarf)  [from: temperature + gravity]
+Catalogued type: M5.5Ve  [from: SIMBAD, measured from its spectrum]
+Color: red (#ffb362)
+Brightness: magnitude 11.3; to see it: a small telescope (100-150 mm)
+Constellation: Centaurus
+Emission: Its catalogued type M5.5Ve has an 'e': emission lines seen, usually hydrogen (H-alpha at 656.3 nm).
+Lines to look for:
+  - titanium oxide (TiO) molecular bands, deeper in cooler stars: edges at 476.1, 495.4, 516.7, 544.8, 615.9 and 705.4 nm
+  - vanadium oxide (VO) bands in the coolest (M7 and later)
+  - neutral calcium (Ca I) at 422.7 nm, sodium D (Na I) at 589.0 and 589.6 nm, potassium (K I) at 766.5 and 769.9 nm
+  - hydrogen, almost gone
 Note: Age unknown; assumed 5 Gyr (doesn't change the life stage of a star this light).
 ```
 
