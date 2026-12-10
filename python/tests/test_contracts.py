@@ -39,8 +39,8 @@ def test_simbad_fields():
 
 
 def test_hipparcos_on_vizier():
-    df = risk.hipparcos_luminous(max_abs_v=-6)
-    assert len(df) > 10 and {"teff", "lum"} <= set(df.columns)
+    df = risk.hipparcos(row_limit=5, Vmag="<2")  # a few bright stars: tests the columns, not download speed
+    assert len(df) == 5 and list(df.columns) == risk.HIP_COLS
 
 
 def test_mist_tarballs_reachable():

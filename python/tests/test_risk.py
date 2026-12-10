@@ -14,6 +14,7 @@ def test_spectral_types():
     assert risk.teff_from("G2V", None) == pytest.approx(5770, abs=50)
     assert risk.teff_from("M2Ib", None) == pytest.approx(3660, abs=50)  # red supergiants are cooler
     assert risk.teff_from(None, 0.65) == pytest.approx(5800, abs=200)  # B-V fallback
+    assert risk.teff_from("C5II", 2.6) is None  # carbon star: too red for the B-V formula (gave 2.8e9 Lsun)
     assert risk.bc_v(5772) == pytest.approx(-0.08, abs=0.05)
 
 

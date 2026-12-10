@@ -19,7 +19,9 @@ import pandas as pd
 from amateurastro import db, ingest, mist
 
 MIN_MASS = 8.0
-VIZIER_SERVER = "vizier.cfa.harvard.edu"
+# VizieR mirrors, tried in order (2026-12: CDS returns 404, Harvard's database was unreachable for hours)
+VIZIER_SERVERS = ["vizier.cfa.harvard.edu", "vizier.idia.ac.za", "vizier.cds.unistra.fr"]
+HIP_COLS = ["HIP", "RAICRS", "DEICRS", "Vmag", "Plx", "e_Plx", "B-V", "SpType"]
 TABLE = """CREATE TABLE IF NOT EXISTS risk (
     source_id INTEGER PRIMARY KEY,
     mass REAL, mass_lo REAL, mass_hi REAL,     -- M_sun
@@ -59,7 +61,9 @@ def teff_from(sptype: str | None, b_v: float | None) -> float | None:
         table = _RSG if sg and code >= 50 else _DWARF
         x, y = zip(*table)
         return float(np.interp(code, x, y))
-    if b_v is not None and not math.isnan(b_v):  # Ballesteros 2012 (poor for hot stars, hence 2nd choice)
+    # Ballesteros 2012 (poor for hot stars, hence 2nd choice). Not past B-V = 2: carbon stars (types C, N, R, S,
+    # which the parser skips) are redder still, and the ~2200 K that gives sends bc_v off to absurd luminosities
+    if b_v is not None and not math.isnan(b_v) and b_v <= 2.0:
         return 4600 * (1 / (0.92 * b_v + 1.7) + 1 / (0.92 * b_v + 0.62))
     return None
 
@@ -78,13 +82,24 @@ def bc_v(teff: float) -> float:
     return sum(c * lt ** i for i, c in enumerate(a))
 
 
+def hipparcos(row_limit: int = -1, **query) -> pd.DataFrame:
+    """Rows of the Hipparcos main catalog (HIP_COLS), from the first VizieR mirror that answers.
+    query: column constraints, e.g. Vmag="<7"."""
+    from astroquery.vizier import Vizier
+    errors = []
+    for server in VIZIER_SERVERS:
+        try:
+            v = Vizier(row_limit=row_limit, columns=HIP_COLS, timeout=120)
+            v.VIZIER_SERVER = server
+            return v.query_constraints(catalog="I/239/hip_main", **query)[0].to_pandas()
+        except Exception as e:  # mirror down -> try the next one
+            errors.append(f"{server}: {str(e)[:100]}")
+    raise ConnectionError("all VizieR mirrors failed: " + "; ".join(errors))
+
+
 def hipparcos_luminous(max_abs_v: float = -2.0) -> pd.DataFrame:
     """Hipparcos stars brighter than M_V = max_abs_v, as rows for the stars table (negative ids)."""
-    from astroquery.vizier import Vizier
-    v = Vizier(row_limit=-1, columns=["HIP", "RAICRS", "DEICRS", "Vmag", "Plx", "e_Plx", "B-V", "SpType"],
-               column_filters={"Plx": ">0.5", "Vmag": "<7"})
-    v.VIZIER_SERVER = VIZIER_SERVER
-    h = v.query_constraints(catalog="I/239/hip_main")[0].to_pandas()
+    h = hipparcos(Plx=">0.5", Vmag="<7")
     h = h[h["Plx"] / h["e_Plx"] > 3]
     h["abs_v"] = h["Vmag"] + 5 * np.log10(h["Plx"] / 100)
     h = h[h["abs_v"] < max_abs_v].copy()
