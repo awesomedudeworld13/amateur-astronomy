@@ -210,3 +210,11 @@ def test_massive_stars_are_supergiants_not_agb():
     assert "Life stage: red supergiant" in text and "AGB" not in text
     assert "End: core collapse (a supernova) in about" in text
     assert "End: becomes a white dwarf" in summary(characterize({"teff": 5772, "lum": 1.0}))
+
+
+def test_luminosity_and_distance_say_how_bright_it_looks():
+    r = characterize({"teff": 6170, "distance_pc": 549.45, "lum": 45000})  # no magnitude given
+    lk = r["looks"]
+    assert "see_with" in lk and lk["v_mag_from"].startswith("luminosity + distance")
+    back = characterize({"teff": 6170, "distance_pc": 549.45, "phot_g_mean_mag": lk["v_mag"]})
+    assert abs(back["params"]["lum"]["value"] / 45000 - 1) < 0.05  # same star both ways (no colour: V = G)

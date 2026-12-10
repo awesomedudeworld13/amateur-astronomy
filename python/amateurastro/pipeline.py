@@ -313,7 +313,17 @@ def characterize(obs: dict) -> dict:
             notes.append("This temperature and luminosity fit no star track; check the inputs.")
     else:
         notes.append("Not enough data for a mass: need a spectrum or temperature, plus brightness and distance.")
-    return {"params": p, "state": state, "feh": feh, "notes": notes, "looks": describe.look(p, obs, young)}
+    seen, g_from = obs, None
+    if obs.get("phot_g_mean_mag") is None and all(k in p for k in ("teff", "lum", "distance_pc")):
+        bc = bc_g(p["teff"]["value"])  # luminosity() backwards: how bright it looks from here
+        if bc is not None:
+            g = (MBOL_SUN - 2.5 * math.log10(p["lum"]["value"]) - bc
+                 + 5 * math.log10(p["distance_pc"]["value"] / 10))
+            seen, g_from = {**obs, "phot_g_mean_mag": g}, "luminosity + distance, ignoring dust"
+    looks = describe.look(p, seen, young)
+    if g_from and "v_mag" in looks:
+        looks["v_mag_from"] = g_from
+    return {"params": p, "state": state, "feh": feh, "notes": notes, "looks": looks}
 
 
 PHASES = {-1: "pre-main sequence", 0: "main sequence", 2: "red giant branch",
@@ -432,7 +442,8 @@ def summary(result: dict) -> str:
     if "color" in lk:
         lines.append(f"Color: {lk['color']} ({lk['color_hex']})")
     if "see_with" in lk:
-        lines.append(f"Brightness: magnitude {lk['v_mag']:.1f}; to see it: {lk['see_with']}")
+        src = f"  [from: {lk['v_mag_from']}]" if "v_mag_from" in lk else ""
+        lines.append(f"Brightness: magnitude {lk['v_mag']:.1f}; to see it: {lk['see_with']}{src}")
     if "constellation" in lk:
         lines.append(f"Constellation: {lk['constellation']}")
     if "elements" in lk:
