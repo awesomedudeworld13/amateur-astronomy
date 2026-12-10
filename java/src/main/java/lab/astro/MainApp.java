@@ -381,9 +381,9 @@ public final class MainApp extends Application {
             State st = s.state();
             details.getChildren().add(wrapped(String.format(Locale.US,
                     "%s, about %s old (model fit; main-sequence ages are very uncertain).%n"
-                            + "Next: %s in %s.%nModelled lifetime: %s.",
+                            + "Next: %s in %s.%nEnd: %s.%nModelled lifetime: %s.",
                     st.phaseName(), formatYears(st.ageYr()), st.nextPhaseName(),
-                    formatYears(st.nextPhaseInYr()), formatYears(st.lifetimeYr()))));
+                    formatYears(st.nextPhaseInYr()), st.fate(), formatYears(st.lifetimeYr()))));
             if (s.stateNote() != null) details.getChildren().add(wrapped(s.stateNote()));  // e.g. assumed age
         } else {
             details.getChildren().add(wrapped(s.stateNote()));

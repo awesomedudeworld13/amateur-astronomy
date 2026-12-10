@@ -196,3 +196,17 @@ def test_missing_archive_extras_are_mentioned(monkeypatch):
     monkeypatch.setattr(ingest, "extras", down)
     r = star("X")
     assert "mass" in r["params"] and any("dust" in n and "infrared" in n for n in r["notes"])
+
+
+def test_massive_stars_are_supergiants_not_agb():
+    from amateurastro.pipeline import stage, summary
+    assert stage(4, 5.0) == "early AGB"  # low and intermediate mass: MIST's names stand
+    assert stage(3, 19.0, 3600, 5.1) == "red supergiant, burning helium in its core"
+    assert stage(3, 40.0, 4800, 5.9).startswith("red hypergiant")  # past the Humphreys-Davidson limit
+    assert stage(2, 15.0, 25000, 4.7).startswith("blue supergiant")
+    assert "last stage before core collapse" in stage(4, 19.0)
+    assert stage(-99, 19.0).startswith("core collapse") and "white dwarf" in stage(-99, 1.0)
+    text = summary(characterize({"teff": 3600, "lum": 1.26e5, "distance_pc": 168}))  # Betelgeuse
+    assert "Life stage: red supergiant" in text and "AGB" not in text
+    assert "End: core collapse (a supernova) in about" in text
+    assert "End: becomes a white dwarf" in summary(characterize({"teff": 5772, "lum": 1.0}))

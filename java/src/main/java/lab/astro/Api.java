@@ -33,7 +33,8 @@ public final class Api {
     public record State(double ageYr, double mass, @SerializedName("logL") double logL,
                         @SerializedName("logTeff") double logTeff, @SerializedName("logR") double logR,
                         double teff, int phase, String phaseName, double eep, int nextPhase,
-                        String nextPhaseName, double nextPhaseInYr, double lifetimeYr, boolean alive) {}
+                        String nextPhaseName, double nextPhaseInYr, double lifetimeYr, boolean alive,
+                        String fate) {}
 
     /** A Gaia star. Nullable fields (boxed Double) are values Gaia doesn't have for every star. */
     public record Star(String sourceId, double ra, double dec, Double distancePc,

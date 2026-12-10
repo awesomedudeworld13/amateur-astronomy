@@ -16,7 +16,6 @@ from pydantic import BaseModel, Field
 
 from amateurastro import db, ingest, mist, pipeline, risk, transients
 
-PHASES = pipeline.PHASES
 
 STAR_COLS = ("source_id, ra, dec, parallax, distance_pc, pmra, pmdec, radial_velocity, "
              "phot_g_mean_mag, bp_rp, teff, logg, mh, radius, lum, mass, age, evolstage")
@@ -77,12 +76,14 @@ def _star_json(row) -> dict:
     return s
 
 
-def _state_json(st) -> dict:
+def _state_json(st, init_mass: float) -> dict:
+    """init_mass: the star's mass at birth. It decides the names (supergiant, not AGB) and the ending."""
     return {"age_yr": st.age, "mass": st.mass, "logL": st.logL, "logTeff": st.logTeff,
             "logR": st.logR, "teff": 10 ** st.logTeff, "phase": st.phase,
-            "phase_name": PHASES.get(st.phase, str(st.phase)), "eep": st.eep,
-            "next_phase": st.next_phase, "next_phase_name": PHASES.get(st.next_phase, str(st.next_phase)),
-            "next_phase_in_yr": st.next_phase_in, "lifetime_yr": st.lifetime, "alive": st.alive}
+            "phase_name": pipeline.stage(st.phase, init_mass, 10 ** st.logTeff, st.logL), "eep": st.eep,
+            "next_phase": st.next_phase, "next_phase_name": pipeline.stage(st.next_phase, init_mass),
+            "next_phase_in_yr": st.next_phase_in, "lifetime_yr": st.lifetime, "alive": st.alive,
+            "massive": init_mass >= pipeline.MASSIVE, "fate": pipeline.fate(st, init_mass)}
 
 
 def _run(fn, *args):
@@ -160,7 +161,7 @@ def star(source_id: int, con=Depends(get_con)):
     s["simbad"] = dict(names) if names else None
     try:
         mass, feh, age, note = _engine_inputs(s)
-        s["state"] = _state_json(_run(mist.engine().state, mass, feh, age))
+        s["state"] = _state_json(_run(mist.engine().state, mass, feh, age), mass)
         s["state_note"] = note
     except HTTPException as e:  # detail page still works, just without an evolutionary state
         s["state"], s["state_note"] = None, e.detail
@@ -171,14 +172,14 @@ def star(source_id: int, con=Depends(get_con)):
 def simulate_star(source_id: int, span_yr: float = Query(1e6, gt=0, le=1e14),
                   steps: int = Query(100, ge=1, le=5000), con=Depends(get_con)):
     mass, feh, age, _ = _engine_inputs(_get_star(con, source_id))
-    return [_state_json(s) for s in _run(mist.engine().evolve, mass, feh, age, span_yr, steps)]
+    return [_state_json(s, mass) for s in _run(mist.engine().evolve, mass, feh, age, span_yr, steps)]
 
 
 @app.get("/simulate")
 def simulate(mass: float = Query(..., gt=0), feh: float = 0.0, age_yr: float = Query(..., ge=0),
              span_yr: float = Query(1e6, gt=0, le=1e14), steps: int = Query(100, ge=1, le=5000)):
     """Any hypothetical star: initial mass (M_sun), [Fe/H], current age."""
-    return [_state_json(s) for s in _run(mist.engine().evolve, mass, feh, age_yr, span_yr, steps)]
+    return [_state_json(s, mass) for s in _run(mist.engine().evolve, mass, feh, age_yr, span_yr, steps)]
 
 
 @app.get("/risk")
@@ -196,7 +197,8 @@ def risk_list(limit: int = Query(50, gt=0, le=1000), con=Depends(get_con)):
         d = dict(r)
         d["source_id"] = str(d["source_id"])
         d["name"] = d.pop("main_id") or (f"HIP {d['hip']}" if d["hip"] else f"Gaia DR3 {d['source_id']}")
-        d["phase_name"] = PHASES.get(d["phase"], str(d["phase"]))
+        d["phase_name"] = pipeline.stage(d["phase"], d["mass"], d["teff"],
+                                         math.log10(d["lum"]) if d["lum"] else None)
         out.append(d)
     return out
 
@@ -248,10 +250,11 @@ def characterize(obs: Observation, span_yr: float = Query(0, ge=0, le=1e14), ste
     out = {"params": r["params"], "notes": r["notes"], "state": None, "simulation": None}
     if r["state"] is not None:
         st = r["state"]
-        out["state"] = _state_json(st)
+        m0 = r["params"]["mass"]["value"]
+        out["state"] = _state_json(st, m0)
         if span_yr > 0:
-            sim = _run(mist.engine().evolve, r["params"]["mass"]["value"], r["feh"], st.age, span_yr, steps)
-            out["simulation"] = [_state_json(x) for x in sim]
+            sim = _run(mist.engine().evolve, m0, r["feh"], st.age, span_yr, steps)
+            out["simulation"] = [_state_json(x, m0) for x in sim]
     return out
 
 

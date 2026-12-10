@@ -30,7 +30,6 @@ TRAIN = ROOT / "data" / "train" / "xp_apogee.parquet"
 VIZIER_SERVER = "vizier.cfa.harvard.edu"  # CDS's own VizieR returns 404 (like SIMBAD did)
 BATCH = 50  # Gaia DataLink refuses more than 50 source ids per request (since 2026-12-08)
 N_COEF = 55  # per prism
-BULK_LIST = "https://gaia-dr4.eu-1.cdn77-storage.com/"  # ESA's bulk-download storage (listing API)
 BULK_URL = "https://cdn.gea.esac.esa.int/"
 BULK_PREFIX = "Gaia/gdr3/Spectroscopy/xp_continuous_mean_spectrum/"
 
@@ -107,22 +106,17 @@ def xp_continuous(ids) -> pd.DataFrame:
 
 
 def bulk_files() -> pd.DataFrame:
-    """ESA's bulk XP files: key, size, and the HEALPix level-8 range each covers."""
-    import re
-
+    """ESA's bulk XP files: key, md5, and the HEALPix level-8 range each covers. Read from the folder's
+    _MD5SUM.txt (one request) rather than the storage listing API, which pages and often returns 503."""
     import requests
-    keys, sizes, marker = [], [], ""
-    while True:
-        r = requests.get(BULK_LIST, params={"prefix": BULK_PREFIX, "delimiter": "/", "marker": marker}, timeout=60)
-        r.raise_for_status()
-        k = re.findall(r"<Key>([^<]+)</Key>", r.text)
-        keys += k
-        sizes += [int(x) for x in re.findall(r"<Size>(\d+)</Size>", r.text)]
-        if "<IsTruncated>true" not in r.text or not k:
+    for attempt in range(5):
+        r = requests.get(BULK_URL + BULK_PREFIX + "_MD5SUM.txt", timeout=60)
+        if r.ok or attempt == 4:
             break
-        marker = k[-1]
-    f = pd.DataFrame({"key": keys, "size": sizes})
-    f = f[f["key"].str.endswith(".csv.gz")].copy()
+        time.sleep(10 * (attempt + 1))
+    r.raise_for_status()
+    rows = [ln.split() for ln in r.text.splitlines() if ln.strip().endswith(".csv.gz")]
+    f = pd.DataFrame({"md5": [a for a, _ in rows], "key": [BULK_PREFIX + b for _, b in rows]})
     rng = f["key"].str.extract(r"_(\d+)-(\d+)\.csv").astype(int)
     f["lo"], f["hi"] = rng[0], rng[1]
     return f.sort_values("lo").reset_index(drop=True)
@@ -147,18 +141,25 @@ def _download(url: str, dest: Path):
             time.sleep(30)
 
 
-def fetch_bulk(n_files: int = 10):
-    """The n bulk files richest in APOGEE stars: download one, keep only APOGEE stars, delete it."""
+def fetch_bulk(n_files: int = 10, rare: bool = False):
+    """The n bulk files richest in APOGEE stars: download one, keep only APOGEE stars, delete it.
+    rare=True ranks files by the cool, hot and metal-poor stars training still lacks (see fetch_rare);
+    every APOGEE star in a downloaded file is kept either way."""
+    import hashlib
     t0 = time.time()
     labels = apogee()
     labels.to_parquet(TRAIN.parent / "apogee_labels.parquet")
     files = bulk_files()
-    hp8 = (labels["source_id"] // 2 ** 35 // 256).to_numpy()  # HEALPix level 8 from the Gaia id
+    target = labels
+    if rare in (True, "1", "true", "rare"):  # strings: from the command line
+        have = set(pd.read_parquet(TRAIN, columns=["source_id"])["source_id"]) if TRAIN.exists() else set()
+        target = labels[_is_rare(labels) & ~labels["source_id"].isin(have)]
+    hp8 = (target["source_id"] // 2 ** 35 // 256).to_numpy()  # HEALPix level 8 from the Gaia id
     files["n_apogee"] = np.bincount(np.searchsorted(files["lo"].to_numpy(), hp8, side="right") - 1,
                                     minlength=len(files))
     pick = files.sort_values("n_apogee", ascending=False).head(int(n_files))
-    print(f"{len(labels)} APOGEE stars; {len(pick)} files, {pick['size'].sum() / 1e9:.0f} GB, "
-          f"{pick['n_apogee'].sum()} APOGEE stars in them", flush=True)
+    print(f"{len(labels)} APOGEE stars ({len(target)} targeted); {len(pick)} files (~2 GB each), "
+          f"{pick['n_apogee'].sum()} targeted stars in them", flush=True)
     want = set(labels["source_id"])
     BULK_PARTS.mkdir(parents=True, exist_ok=True)
     TMP.mkdir(parents=True, exist_ok=True)
@@ -168,8 +169,15 @@ def fetch_bulk(n_files: int = 10):
         if out.exists():  # resumable
             continue
         gz = TMP / name
-        print(f"[{k + 1}/{len(pick)}] downloading {name} ({row.size / 1e9:.1f} GB)...", flush=True)
+        print(f"[{k + 1}/{len(pick)}] downloading {name}...", flush=True)
         _download(BULK_URL + row.key, gz)
+        md5 = hashlib.md5()
+        with open(gz, "rb") as fh:
+            for block in iter(lambda: fh.read(8 << 20), b""):
+                md5.update(block)
+        if md5.hexdigest() != row.md5:  # a cut-off stream would otherwise end as a silently short file
+            gz.unlink()
+            raise OSError(f"{name}: checksum mismatch, download again")
         keep = []
         for chunk in pd.read_csv(gz, comment="#", usecols=["source_id", "bp_coefficients", "rp_coefficients"],
                                  chunksize=100_000):
@@ -192,7 +200,7 @@ def fetch_rare(batch: int = BATCH):
     labels = apogee()
     labels.to_parquet(TRAIN.parent / "apogee_labels.parquet")
     have = set(pd.read_parquet(TRAIN, columns=["source_id"])["source_id"]) if TRAIN.exists() else set()
-    rare = labels[(labels["teff"] < 3800) | (labels["teff"] > 7000) | (labels["mh"] < -1)]
+    rare = labels[_is_rare(labels)]
     ids = sorted(set(rare["source_id"]) - have)
     print(f"{len(rare)} rare APOGEE stars, {len(ids)} not yet in training", flush=True)
     BULK_PARTS.mkdir(parents=True, exist_ok=True)
@@ -203,6 +211,11 @@ def fetch_rare(batch: int = BATCH):
         xp_continuous(ids[k:k + batch]).to_parquet(out)
         print(f"  batch {k // batch + 1}/{-(-len(ids) // batch)} done ({time.time() - t0:.0f}s)", flush=True)
     print(f"{_write_train(labels)} stars with labels + spectra -> {TRAIN}")
+
+
+def _is_rare(labels: pd.DataFrame) -> pd.Series:
+    """The star types the top-APOGEE bulk files barely contain: cool, hot, metal-poor."""
+    return (labels["teff"] < 3800) | (labels["teff"] > 7000) | (labels["mh"] < -1)
 
 
 def _write_train(labels: pd.DataFrame) -> int:

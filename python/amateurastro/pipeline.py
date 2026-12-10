@@ -320,6 +320,42 @@ PHASES = {-1: "pre-main sequence", 0: "main sequence", 2: "red giant branch",
           3: "core helium burning", 4: "early AGB", 5: "thermally pulsing AGB",
           6: "post-AGB", 9: "Wolf-Rayet", -99: "end of track"}
 
+# Stars born above ~8 M_sun end in core collapse; lighter ones shed their envelopes and leave a white dwarf.
+# note: 8-10 M_sun is a grey zone in reality (super-AGB stars, electron-capture supernovae); 8 matches risk.py.
+MASSIVE = 8.0
+# Hypergiants sit just under the Humphreys-Davidson limit (no cool star stays above ~630,000 L_sun, log L 5.8):
+# the known yellow and red ones have log L ~5.4-5.9. note: the real definition is spectroscopic (class Ia-0),
+# so luminosity is only a proxy; Deneb (5.3) stays a supergiant, rho Cas (5.7) becomes a hypergiant.
+HYPER_LOGL = 5.5
+# MIST phases 2-5 mean something else in a massive star: it never has an AGB. After core helium it burns
+# carbon, then heavier elements, each faster, and the track ends at carbon exhaustion, years before collapse.
+_MASSIVE_PHASES = {2: "hydrogen burning in a shell around the core", 3: "burning helium in its core",
+                   4: "burning carbon and heavier elements (the last stage before core collapse)"}
+_MASSIVE_PHASES[5] = _MASSIVE_PHASES[4]
+
+
+def stage(phase: int, init_mass: float | None = None, teff: float | None = None,
+          logL: float | None = None) -> str:
+    """Life-stage name. Massive stars get supergiant/hypergiant names instead of MIST's low-mass ones."""
+    if phase == -99:
+        if init_mass is not None and init_mass >= MASSIVE:
+            return "core collapse: a supernova (or straight to a black hole for some of the heaviest)"
+        return "the end of its life: it sheds its outer layers and leaves a white dwarf"
+    if init_mass is None or init_mass < MASSIVE or phase not in _MASSIVE_PHASES:
+        return PHASES.get(phase, str(phase))
+    giant = "hypergiant" if logL is not None and logL >= HYPER_LOGL else "supergiant"
+    if teff is not None:  # the colour classes astronomers use for supergiants
+        giant = ("red " if teff < 5000 else "yellow " if teff < 7500 else "blue ") + giant
+    return f"{giant}, {_MASSIVE_PHASES[phase]}"
+
+
+def fate(st, init_mass: float) -> str:
+    """How and when the star's life ends, from its modelled lifetime."""
+    left = max(st.lifetime - st.age, 0.0)
+    if init_mass >= MASSIVE:
+        return f"core collapse (a supernova) in about {_years(left)}"
+    return f"becomes a white dwarf in about {_years(left)}"
+
 # label and unit for each parameter, for summary()
 _LABELS = {"teff": ("Temperature", "K"), "lum": ("Luminosity", "x the Sun"), "radius": ("Radius", "x the Sun"),
            "mass": ("Mass", "x the Sun"), "age_myr": ("Age", "million years"), "distance_pc": ("Distance", "parsecs"),
@@ -374,14 +410,17 @@ def summary(result: dict) -> str:
             text += f", likely {_num(v['lo'])} to {_num(v['hi'])}"
         lines.append(f"{text}  [from: {_METHODS.get(v['method'], v['method'])}]")
     if st is not None:
-        stage = PHASES.get(st.phase, st.phase)
-        lines.append(f"Life stage: {stage}" if "age_myr" in result["params"] else
-                     f"Life stage: {stage}, about {_years(st.age)} old")
+        m0 = result["params"].get("mass", {}).get("value", st.mass)  # initial mass: st.mass shrinks with age
+        now = stage(st.phase, m0, 10 ** st.logTeff, st.logL)
+        lines.append(f"Life stage: {now}" if "age_myr" in result["params"] else
+                     f"Life stage: {now}, about {_years(st.age)} old")
         if st.next_phase_in and st.next_phase_in > 0:
-            nxt = "the end of its life" if st.next_phase == -99 else PHASES.get(st.next_phase, st.next_phase)
+            nxt = stage(st.next_phase, m0)
             if st.mass < 0.25 and st.next_phase == 2:  # fully mixed: it burns all its hydrogen, never swells up
                 nxt = "the end of its hydrogen (it never becomes a red giant: it heats up, then fades to a white dwarf)"
             lines.append(f"Next: {nxt} in about {_years(st.next_phase_in)}")
+        if st.alive and st.next_phase != -99:  # when -99 is next, the line above already says it
+            lines.append(f"End: {fate(st, m0)}")
     lk = result.get("looks") or {}
     if "spectral_type" in lk:
         words = lk["type_words"] if lk["type_words"] not in ("", lk["spectral_type"]) else ""
